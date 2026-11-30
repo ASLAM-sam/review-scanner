@@ -12,6 +12,8 @@ import { ErrorAlert } from "@/components/common/ErrorAlert";
 
 export default function AdminLoginPage() {
   const router = useRouter();
+  const [restaurantName, setRestaurantName] = useState("Restaurant Admin Portal");
+  const [primaryColor, setPrimaryColor] = useState("#16a34a");
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [isLoading, setIsLoading] = useState(false);
@@ -25,6 +27,20 @@ export default function AdminLoginPage() {
       const current = getApiBaseUrl();
       setBackendUrlInput(current.replace(/\/api\/v1\/?$/, ""));
     }
+    api
+      .getPublicRestaurant()
+      .then((res) => {
+        if (res?.name) {
+          setRestaurantName(`${res.name} — Admin Portal`);
+          document.title = `${res.name} | Admin Login`;
+        }
+        if (res?.primary_color) {
+          setPrimaryColor(res.primary_color);
+        }
+      })
+      .catch(() => {
+        // Silent fallback if backend URL has not been configured yet
+      });
   }, []);
 
   const handleSaveBackendUrl = async (e?: React.FormEvent) => {
@@ -38,6 +54,10 @@ export default function AdminLoginPage() {
     try {
       const testRes = await fetch(`${target}/api/v1/health`, { method: "GET" });
       if (testRes.ok) {
+        const json = await testRes.json().catch(() => null);
+        if (json?.restaurant) {
+          setRestaurantName(`${json.restaurant} — Admin Portal`);
+        }
         setBackendSuccess("Connected to Backend successfully! You can sign in now.");
         setError("");
       } else {
@@ -83,11 +103,14 @@ export default function AdminLoginPage() {
     <div className="min-h-screen bg-slate-50 flex items-center justify-center p-4">
       <div className="max-w-md w-full space-y-6">
         <div className="text-center space-y-2">
-          <div className="w-12 h-12 rounded-2xl bg-emerald-600 text-white flex items-center justify-center mx-auto shadow-sm">
+          <div
+            className="w-12 h-12 rounded-2xl text-white flex items-center justify-center mx-auto shadow-sm"
+            style={{ backgroundColor: primaryColor }}
+          >
             <UtensilsCrossed className="w-6 h-6" />
           </div>
           <h1 className="text-2xl font-bold tracking-tight text-slate-900">
-            Restaurant Admin Portal
+            {restaurantName}
           </h1>
           <p className="text-sm text-slate-500">
             Sign in to manage your QR code, view feedback analytics, and update settings.
@@ -137,7 +160,7 @@ export default function AdminLoginPage() {
               <Input
                 label="Administrator Username"
                 type="text"
-                placeholder="aslam or admin"
+                placeholder="Enter administrator username"
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
                 autoComplete="username"
@@ -153,10 +176,6 @@ export default function AdminLoginPage() {
                 autoComplete="current-password"
                 required
               />
-
-              <div className="text-[11px] text-slate-400 text-center py-0.5">
-                Username: <strong className="text-slate-600">aslam</strong> or <strong className="text-slate-600">admin</strong> &bull; Password: <strong className="text-slate-600">aslam0077</strong>
-              </div>
 
               <Button
                 type="submit"

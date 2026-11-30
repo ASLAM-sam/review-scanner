@@ -17,16 +17,22 @@ from app.models.user import AdminUserInDB
 
 class AuthService:
     @classmethod
+    def get_configured_usernames(cls) -> list[str]:
+        """Parse comma-separated INITIAL_ADMIN_USERNAME(s) from environment configuration."""
+        usernames = [u.strip().lower() for u in settings.INITIAL_ADMIN_USERNAME.split(",") if u.strip()]
+        return list(dict.fromkeys(usernames)) or ["admin"]
+
+    @classmethod
     async def ensure_initial_admin(cls, db: Optional[AsyncIOMotorDatabase]) -> Optional[AdminUserInDB]:
-        """Seed default admin users ('aslam' and 'admin') with configured password and purge legacy records."""
+        """Seed configured admin user(s) from INITIAL_ADMIN_USERNAME/PASSWORD and remove legacy records."""
         if db is None:
             return None
 
         # Clean up any legacy admin accounts without username
         await db[COLLECTION_ADMIN_USERS].delete_many({"username": {"$exists": False}})
 
-        # Allow both 'aslam' and 'admin' with the password
-        allowed_users = list(set(["aslam", "admin", settings.INITIAL_ADMIN_USERNAME.lower()]))
+        # Only seed and keep the admin username(s) explicitly configured for this restaurant installation
+        allowed_users = cls.get_configured_usernames()
         # Remove any other accounts
         await db[COLLECTION_ADMIN_USERS].delete_many({"username": {"$nin": allowed_users}})
 
@@ -53,7 +59,7 @@ class AuthService:
                 admin_obj = AdminUserInDB(
                     username=uname,
                     hashed_password=hashed_pw,
-                    full_name=f"{uname.capitalize()} (Administrator)",
+                    full_name=f"{settings.RESTAURANT_NAME} Admin",
                     is_active=True,
                 )
                 doc = admin_obj.model_dump(by_alias=False, exclude={"id"})
@@ -69,12 +75,12 @@ class AuthService:
     async def get_by_username(cls, db: Optional[AsyncIOMotorDatabase], username: str) -> Optional[AdminUserInDB]:
         normalized = username.strip().lower()
         if db is None:
-            if normalized in ("aslam", "admin", settings.INITIAL_ADMIN_USERNAME.lower()):
+            if normalized in cls.get_configured_usernames():
                 return AdminUserInDB(
                     id="mock-admin-id",
                     username=normalized,
                     hashed_password=get_password_hash(settings.INITIAL_ADMIN_PASSWORD),
-                    full_name="Administrator",
+                    full_name=f"{settings.RESTAURANT_NAME} Admin",
                     is_active=True,
                 )
             return None

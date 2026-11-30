@@ -41,6 +41,21 @@ class RestaurantService:
 
         existing = await db[COLLECTION_RESTAURANT_SETTINGS].find_one({"slug": settings.RESTAURANT_SLUG})
         if existing:
+            # If DB was initialized with a localhost QR URL before production frontend URL was added to .env,
+            # automatically upgrade qr_destination_url once RESTAURANT_QR_BASE_URL points to a non-localhost domain.
+            current_qr = existing.get("qr_destination_url", "")
+            env_qr_base = settings.RESTAURANT_QR_BASE_URL.rstrip("/")
+            is_db_localhost = current_qr.startswith(("http://localhost", "http://127.0.0.1"))
+            is_env_localhost = env_qr_base.startswith(("http://localhost", "http://127.0.0.1"))
+            if is_db_localhost and not is_env_localhost:
+                upgraded_qr = f"{env_qr_base}/{existing['slug']}"
+                await db[COLLECTION_RESTAURANT_SETTINGS].update_one(
+                    {"_id": existing["_id"]},
+                    {"$set": {"qr_destination_url": upgraded_qr, "updated_at": datetime.now(timezone.utc)}},
+                )
+                existing["qr_destination_url"] = upgraded_qr
+                logger.info(f"Upgraded localhost QR URL to configured production URL: {upgraded_qr}")
+
             existing["_id"] = str(existing["_id"])
             return RestaurantSettingsInDB(**existing)
 

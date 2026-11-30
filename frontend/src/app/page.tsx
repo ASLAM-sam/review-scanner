@@ -1,20 +1,45 @@
+"use client";
+
+import React, { useEffect, useState } from "react";
 import { Utensils, QrCode, ShieldCheck, BarChart3, ArrowRight } from "lucide-react";
+import { api } from "@/lib/api";
+import type { PublicRestaurantInfo } from "@/types";
 
 export default function HomePage() {
+  const [restaurant, setRestaurant] = useState<PublicRestaurantInfo | null>(null);
+
+  useEffect(() => {
+    api
+      .getPublicRestaurant()
+      .then((data) => {
+        setRestaurant(data);
+        if (data?.name) {
+          document.title = `${data.name} | QR Feedback & Review System`;
+        }
+      })
+      .catch(() => {
+        // Graceful fallback if backend is not connected yet
+      });
+  }, []);
+
+  const primaryColor = restaurant?.primary_color || "#16a34a";
+  const feedbackHref = restaurant?.slug ? `/r/${restaurant.slug}` : null;
+
   return (
     <main className="min-h-screen flex flex-col justify-between p-6 sm:p-12 max-w-4xl mx-auto">
       <div className="space-y-8 my-auto py-12">
         <div className="inline-flex items-center space-x-2 px-3 py-1.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-semibold">
           <ShieldCheck className="w-4 h-4 text-emerald-600" />
-          <span>Independent Restaurant Installation</span>
+          <span>{restaurant ? `${restaurant.name} • Independent Installation` : "Independent Restaurant Installation"}</span>
         </div>
 
         <div className="space-y-4">
           <h1 className="text-4xl sm:text-5xl font-extrabold tracking-tight text-slate-900 leading-tight">
-            Restaurant QR Feedback &amp; Google Review Assistance
+            {restaurant ? `${restaurant.name} Feedback & Review Portal` : "Restaurant QR Feedback & Google Review Assistance"}
           </h1>
           <p className="text-lg text-slate-600 max-w-2xl leading-relaxed">
-            A private, independent customer feedback and review assistance platform designed specifically for fine dining and hospitality establishments.
+            {restaurant?.description ||
+              "A private, independent customer feedback and review assistance platform designed specifically for hospitality establishments."}
           </p>
         </div>
 
@@ -51,13 +76,16 @@ export default function HomePage() {
         </div>
 
         <div className="flex flex-col sm:flex-row gap-3 pt-6">
-          <a
-            href="/r/paradise-restaurant"
-            className="inline-flex items-center justify-center h-12 px-6 rounded-xl bg-emerald-600 text-white font-medium hover:bg-emerald-700 transition-colors shadow-sm"
-          >
-            <span>Preview Customer Feedback Flow</span>
-            <ArrowRight className="w-4 h-4 ml-2" />
-          </a>
+          {feedbackHref ? (
+            <a
+              href={feedbackHref}
+              style={{ backgroundColor: primaryColor }}
+              className="inline-flex items-center justify-center h-12 px-6 rounded-xl text-white font-medium hover:opacity-90 transition-opacity shadow-sm"
+            >
+              <span>Preview Customer Feedback Flow</span>
+              <ArrowRight className="w-4 h-4 ml-2" />
+            </a>
+          ) : null}
 
           <a
             href="/admin/login"
@@ -74,4 +102,3 @@ export default function HomePage() {
     </main>
   );
 }
-

@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Download, Copy, Check, QrCode, ExternalLink, Printer } from "lucide-react";
+import { Download, Copy, Check, QrCode, ExternalLink, AlertTriangle } from "lucide-react";
 import { api, APIError } from "@/lib/api";
 import { isUserAuthenticated } from "@/lib/auth";
 import { Navbar } from "@/components/common/Navbar";
@@ -17,6 +17,7 @@ export default function AdminQRPage() {
   const [qrDetails, setQRDetails] = useState<QRDetails | null>(null);
   const [restaurant, setRestaurant] = useState<RestaurantAdminInfo | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const [isFixingUrl, setIsFixingUrl] = useState(false);
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState("");
 
@@ -74,6 +75,27 @@ export default function AdminQRPage() {
     a.click();
     document.body.removeChild(a);
     URL.revokeObjectURL(url);
+  };
+
+  const isLocalhostQrOnProd =
+    typeof window !== "undefined" &&
+    qrDetails?.destination_url &&
+    /^https?:\/\/(localhost|127\.0\.0\.1)/i.test(qrDetails.destination_url) &&
+    !["localhost", "127.0.0.1"].includes(window.location.hostname);
+
+  const handleFixQrDomain = async () => {
+    if (!restaurant?.slug || typeof window === "undefined") return;
+    try {
+      setIsFixingUrl(true);
+      const prodUrl = `${window.location.origin}/r/${restaurant.slug}`;
+      await api.updateAdminRestaurant({ qr_destination_url: prodUrl });
+      const updatedQr = await api.getAdminQR();
+      setQRDetails(updatedQr);
+    } catch {
+      setError("Failed to update QR destination URL.");
+    } finally {
+      setIsFixingUrl(false);
+    }
   };
 
   return (
@@ -156,6 +178,25 @@ export default function AdminQRPage() {
                     <span>Test destination in browser</span>
                     <ExternalLink className="w-3.5 h-3.5 ml-1" />
                   </a>
+
+                  {isLocalhostQrOnProd && (
+                    <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl text-xs space-y-2 mt-2">
+                      <div className="flex items-start gap-2 text-amber-900 font-medium">
+                        <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                        <span>
+                          This QR code still points to <code>localhost</code>. Update it to your live domain before printing!
+                        </span>
+                      </div>
+                      <Button
+                        type="button"
+                        size="sm"
+                        isLoading={isFixingUrl}
+                        onClick={handleFixQrDomain}
+                      >
+                        Use {typeof window !== "undefined" ? window.location.origin : ""}/r/{restaurant?.slug}
+                      </Button>
+                    </div>
+                  )}
                 </CardContent>
               </Card>
 

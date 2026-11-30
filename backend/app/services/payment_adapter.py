@@ -264,6 +264,9 @@ class PaymentAdapter:
 
         secret = settings.RAZORPAY_WEBHOOK_SECRET
         if not secret:
+            if settings.ENVIRONMENT == "production":
+                logger.error("RAZORPAY_WEBHOOK_SECRET is not configured in production; rejecting webhook.")
+                return False
             secret = "mock_webhook_secret_for_testing"
 
         try:

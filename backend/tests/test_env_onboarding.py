@@ -1,0 +1,78 @@
+"""
+White-Label Environment Onboarding Tests
+Verifies that deploying a new restaurant solely via environment variables properly
+isolates admin users, upgrades localhost QR URLs, and enforces production webhook secrets.
+"""
+
+import pytest
+from mongomock_motor import AsyncMongoMockClient
+
+from app.core.config import settings
+from app.db.collections import COLLECTION_ADMIN_USERS, COLLECTION_RESTAURANT_SETTINGS
+from app.db.mongodb import init_db_indexes
+from app.models.restaurant import RestaurantSettingsInDB
+from app.services.auth_service import AuthService
+from app.services.payment_adapter import PaymentAdapter
+from app.services.restaurant_service import RestaurantService
+
+
+@pytest.mark.asyncio
+async def test_custom_env_admin_isolation(monkeypatch):
+    """Verify ensure_initial_admin seeds ONLY the configured restaurant admin username(s)."""
+    client = AsyncMongoMockClient()
+    db = client["test_custom_client_db"]
+    await init_db_indexes(db)
+
+    monkeypatch.setattr(settings, "INITIAL_ADMIN_USERNAME", "jayas_admin")
+    monkeypatch.setattr(settings, "INITIAL_ADMIN_PASSWORD", "JayaSecret#2026")
+    monkeypatch.setattr(settings, "RESTAURANT_NAME", "Jaya's Kitchen")
+
+    seeded = await AuthService.ensure_initial_admin(db)
+    assert seeded is not None
+    assert seeded.username == "jayas_admin"
+
+    # Must NOT seed hardcoded dev usernames like 'aslam' or 'admin'
+    assert await AuthService.get_by_username(db, "aslam") is None
+    assert await AuthService.get_by_username(db, "admin") is None
+
+    # Configured username authenticates with configured password
+    authed = await AuthService.authenticate(db, "jayas_admin", "JayaSecret#2026")
+    assert authed is not None
+    assert authed.username == "jayas_admin"
+
+    total_admins = await db[COLLECTION_ADMIN_USERS].count_documents({})
+    assert total_admins == 1
+
+
+@pytest.mark.asyncio
+async def test_qr_url_auto_upgrades_from_localhost_to_production(monkeypatch):
+    """Verify localhost qr_destination_url upgrades automatically when production RESTAURANT_QR_BASE_URL is set."""
+    client = AsyncMongoMockClient()
+    db = client["test_qr_upgrade_db"]
+    await init_db_indexes(db)
+
+    # Simulate first boot before frontend URL was added
+    initial = RestaurantSettingsInDB(
+        name="Jaya's Kitchen",
+        slug="jayas-kitchen",
+        google_review_url="https://g.page/r/jayas/review",
+        qr_destination_url="http://localhost:3000/r/jayas-kitchen",
+        is_active=True,
+    )
+    await db[COLLECTION_RESTAURANT_SETTINGS].insert_one(initial.model_dump(by_alias=False, exclude={"id"}))
+
+    # Simulate redeploy after adding production frontend URL to backend env vars
+    monkeypatch.setattr(settings, "RESTAURANT_SLUG", "jayas-kitchen")
+    monkeypatch.setattr(settings, "RESTAURANT_QR_BASE_URL", "https://jayas-kitchen.vercel.app/r")
+
+    updated = await RestaurantService.ensure_initial_settings(db)
+    assert updated.qr_destination_url == "https://jayas-kitchen.vercel.app/r/jayas-kitchen"
+
+
+def test_webhook_rejects_empty_secret_in_production(monkeypatch):
+    """Verify production mode never falls back to test webhook secrets."""
+    monkeypatch.setattr(settings, "ENVIRONMENT", "production")
+    monkeypatch.setattr(settings, "RAZORPAY_WEBHOOK_SECRET", "")
+
+    mock_sig = PaymentAdapter.generate_test_webhook_signature(b'{"event":"payment.refunded"}')
+    assert PaymentAdapter.verify_webhook_signature(b'{"event":"payment.refunded"}', mock_sig) is False

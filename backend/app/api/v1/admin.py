@@ -8,6 +8,7 @@ from fastapi import APIRouter, Depends
 from motor.motor_asyncio import AsyncIOMotorDatabase
 
 from app.api.deps import get_current_admin, get_db
+from app.core.config import settings
 from app.models.user import AdminUserInDB
 from app.schemas.common import APIResponse
 from app.schemas.qr import QRDetailsResponse
@@ -140,7 +141,9 @@ async def create_renewal_order(
     idempotency_key = payload.idempotency_key if payload else None
     order_data = await subscription_service.create_renewal_order(
         db=db,
-        admin_email=getattr(current_admin, "email", None) or f"{current_admin.username}@restaurant.local",
+        admin_email=getattr(current_admin, "email", None)
+        or settings.RESTAURANT_CONTACT_EMAIL
+        or f"{current_admin.username}@{settings.RESTAURANT_SLUG}.local",
         idempotency_key=idempotency_key,
     )
     return APIResponse(
