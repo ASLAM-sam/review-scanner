@@ -9,10 +9,11 @@ from fastapi import FastAPI, Request, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse, JSONResponse
 
+from app.api.deps import ensure_db_ready
 from app.api.v1.router import api_v1_router
 from app.core.config import settings
 from app.core.logging import logger
-from app.db.mongodb import close_mongo_connection, connect_to_mongo, get_database
+from app.db.mongodb import close_mongo_connection, connect_to_mongo, db_client, get_database
 from app.middleware.rate_limiter import RateLimiterMiddleware
 from app.middleware.request_size import RequestSizeLimitMiddleware
 from app.middleware.security_headers import SecurityHeadersMiddleware
@@ -42,6 +43,7 @@ async def lifespan(app: FastAPI):
         await restaurant_service.ensure_initial_settings(db)
         # 3. Seed initial admin user if empty
         await auth_service.ensure_initial_admin(db)
+        db_client.seeded = True
         logger.info("Database and initial credentials verified.")
     else:
         logger.warning("Application initialized without live database. Operating with in-memory fallbacks.")
@@ -108,10 +110,7 @@ async def global_exception_handler(request: Request, exc: Exception):
 @app.get("/api", tags=["Root"])
 async def root_index(request: Request):
     """Root status and API information endpoint."""
-    db = get_database()
-    if db is None:
-        await connect_to_mongo()
-        db = get_database()
+    db = await ensure_db_ready()
     db_status = "connected" if db is not None else "disconnected"
 
     accept_header = request.headers.get("accept", "")
@@ -173,10 +172,7 @@ async def root_index(request: Request):
 @app.get(f"{settings.API_V1_PREFIX}/health", tags=["Health"])
 async def health_check():
     """Health check for container orchestrators, serverless probes and monitoring."""
-    db = get_database()
-    if db is None:
-        await connect_to_mongo()
-        db = get_database()
+    db = await ensure_db_ready()
     db_status = "connected" if db is not None else "disconnected"
     return {
         "status": "healthy",

@@ -10,6 +10,17 @@ import { Input } from "@/components/ui/Input";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/Card";
 import { ErrorAlert } from "@/components/common/ErrorAlert";
 
+function isConnectionOrRoutingError(err: unknown): boolean {
+  if (err instanceof APIError) {
+    if ([0, 404, 502, 503, 504].includes(err.status)) {
+      return true;
+    }
+    const msg = err.message.toLowerCase();
+    return msg.includes("cannot connect") || msg.includes("backend") || msg.includes("not found");
+  }
+  return true;
+}
+
 export default function AdminLoginPage() {
   const router = useRouter();
   const [restaurantName, setRestaurantName] = useState("Restaurant Admin Portal");
@@ -25,7 +36,9 @@ export default function AdminLoginPage() {
   useEffect(() => {
     if (typeof window !== "undefined") {
       const current = getApiBaseUrl();
-      setBackendUrlInput(current.replace(/\/api\/v1\/?$/, ""));
+      if (current !== "/api/v1") {
+        setBackendUrlInput(current.replace(/\/api\/v1\/?$/, ""));
+      }
     }
     api
       .getPublicRestaurant()
@@ -38,33 +51,44 @@ export default function AdminLoginPage() {
           setPrimaryColor(res.primary_color);
         }
       })
-      .catch(() => {
-        // Silent fallback if backend URL has not been configured yet
+      .catch((err) => {
+        if (isConnectionOrRoutingError(err)) {
+          setShowBackendConfig(true);
+        }
       });
   }, []);
 
   const handleSaveBackendUrl = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
-    if (!backendUrlInput.trim()) return;
+    const raw = backendUrlInput.trim().replace(/\/+$/, "").replace(/\/api\/v1\/?$/, "");
+    if (!raw) {
+      setCustomBackendUrl("");
+      setBackendSuccess("Cleared custom URL; using default proxy.");
+      return;
+    }
 
-    const target = backendUrlInput.trim().replace(/\/+$/, "");
-    setCustomBackendUrl(target);
+    setCustomBackendUrl(raw);
     setBackendSuccess("Testing connection...");
+    setError("");
 
     try {
-      const testRes = await fetch(`${target}/api/v1/health`, { method: "GET" });
-      if (testRes.ok) {
-        const json = await testRes.json().catch(() => null);
-        if (json?.restaurant) {
-          setRestaurantName(`${json.restaurant} — Admin Portal`);
+      const testRes = await fetch(`${raw}/api/v1/health`, { method: "GET" });
+      const contentType = testRes.headers.get("content-type") || "";
+      if (testRes.ok && contentType.includes("application/json")) {
+        const json = await testRes.json();
+        if (json?.status === "healthy") {
+          if (json?.restaurant) {
+            setRestaurantName(`${json.restaurant} — Admin Portal`);
+          }
+          setBackendSuccess(`Connected to ${json.restaurant || "Backend"} successfully! You can sign in now.`);
+          return;
         }
-        setBackendSuccess("Connected to Backend successfully! You can sign in now.");
-        setError("");
-      } else {
-        setBackendSuccess(`Backend URL saved (Status ${testRes.status}).`);
       }
+      setError(`URL saved, but ${raw}/api/v1/health returned status ${testRes.status}. Please check that this is your Backend Vercel URL.`);
+      setBackendSuccess("");
     } catch {
-      setBackendSuccess("Backend URL saved. You can try signing in now.");
+      setError(`Unable to reach ${raw}/api/v1/health. Please double-check your Backend Vercel URL.`);
+      setBackendSuccess("");
     }
   };
 
@@ -85,13 +109,11 @@ export default function AdminLoginPage() {
     } catch (err: any) {
       if (err instanceof APIError) {
         setError(err.message);
-        if (err.status === 0 || err.message.toLowerCase().includes("cannot connect")) {
+        if (isConnectionOrRoutingError(err)) {
           setShowBackendConfig(true);
         }
       } else {
-        setError(
-          "Cannot connect to the backend server. Please verify your backend API URL below."
-        );
+        setError("Cannot connect to the backend server. Please verify your Backend API URL below.");
         setShowBackendConfig(true);
       }
     } finally {
@@ -133,7 +155,7 @@ export default function AdminLoginPage() {
                     <span>Backend Server Connection</span>
                   </div>
                   <p className="text-amber-800 text-[11px] leading-relaxed">
-                    Enter your deployed Backend Vercel URL to connect this frontend to your API:
+                    Enter your deployed Backend Vercel URL (not the frontend URL) to connect this portal:
                   </p>
                   <div className="flex gap-2">
                     <input

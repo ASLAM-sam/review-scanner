@@ -10,25 +10,30 @@ import jwt
 from motor.motor_asyncio import AsyncIOMotorDatabase
 
 from app.core.config import settings
-from app.db.mongodb import get_database
+from app.db.mongodb import connect_to_mongo, db_client, get_database
 from app.models.user import AdminUserInDB
 from app.services.auth_service import auth_service
-
 from app.services.restaurant_service import restaurant_service
 
 security_bearer = HTTPBearer(auto_error=False)
 
 
-async def get_db() -> Optional[AsyncIOMotorDatabase]:
-    """Dependency returning active MongoDB database instance (lazy-connected for serverless)."""
+async def ensure_db_ready() -> Optional[AsyncIOMotorDatabase]:
+    """Ensure active MongoDB connection and initial restaurant/admin seeding once per worker."""
     db = get_database()
     if db is None:
         await connect_to_mongo()
         db = get_database()
-        if db is not None:
-            await restaurant_service.ensure_initial_settings(db)
-            await auth_service.ensure_initial_admin(db)
+    if db is not None and not db_client.seeded:
+        await restaurant_service.ensure_initial_settings(db)
+        await auth_service.ensure_initial_admin(db)
+        db_client.seeded = True
     return db
+
+
+async def get_db() -> Optional[AsyncIOMotorDatabase]:
+    """Dependency returning active MongoDB database instance (lazy-connected and seeded for serverless)."""
+    return await ensure_db_ready()
 
 
 async def get_current_admin(

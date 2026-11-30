@@ -63,8 +63,14 @@ export default function CustomerFeedbackPage() {
 
       setSessionId(scanResult.session_id);
     } catch (err) {
-      if (err instanceof APIError && err.status === 404) {
-        setLoadError("This restaurant was not found or is currently unavailable.");
+      if (err instanceof APIError && (err.status === 503 || err.status === 502 || err.status === 0)) {
+        setLoadError(err.message);
+      } else if (err instanceof APIError && err.status === 404) {
+        setLoadError(
+          err.message.toLowerCase().includes("backend api")
+            ? err.message
+            : "This restaurant was not found or is currently unavailable."
+        );
       } else if (err instanceof APIError) {
         setLoadError(err.message);
       } else {

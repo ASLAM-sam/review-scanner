@@ -5,7 +5,8 @@ Single-Tenant Independent Deployment Architecture
 """
 
 import asyncio
-from typing import Optional
+import os
+from typing import Dict, Optional
 from motor.motor_asyncio import AsyncIOMotorClient, AsyncIOMotorDatabase
 import pymongo
 from pymongo.errors import PyMongoError, ConnectionFailure, ServerSelectionTimeoutError
@@ -26,10 +27,22 @@ from app.db.collections import (
 class DatabaseClient:
     client: Optional[AsyncIOMotorClient] = None
     db: Optional[AsyncIOMotorDatabase] = None
+    seeded: bool = False
 
 
 db_client = DatabaseClient()
-_connect_lock = asyncio.Lock()
+_connect_locks: Dict[int, asyncio.Lock] = {}
+
+
+def _get_connect_lock() -> asyncio.Lock:
+    """Return an asyncio.Lock bound to the currently running event loop."""
+    loop = asyncio.get_running_loop()
+    loop_id = id(loop)
+    lock = _connect_locks.get(loop_id)
+    if lock is None:
+        lock = asyncio.Lock()
+        _connect_locks[loop_id] = lock
+    return lock
 
 
 async def connect_to_mongo(
@@ -49,60 +62,71 @@ async def connect_to_mongo(
     if uri is None and db_name is None and db_client.db is not None and db_client.client is not None:
         return True
 
-    async with _connect_lock:
+    async with _get_connect_lock():
         if uri is None and db_name is None and db_client.db is not None and db_client.client is not None:
             return True
 
-    for attempt in range(1, max_retries + 1):
-        try:
-            logger.info(
-                f"Connecting to MongoDB database '{target_db}' (Attempt {attempt}/{max_retries})..."
-            )
-            client = AsyncIOMotorClient(
-                target_uri,
-                serverSelectionTimeoutMS=settings.MONGODB_CONNECT_TIMEOUT_MS,
-                connectTimeoutMS=settings.MONGODB_CONNECT_TIMEOUT_MS,
-                maxPoolSize=20,
-                minPoolSize=2,
-                retryWrites=True,
-            )
-            db = client[target_db]
+        # On Vercel serverless, localhost:27017 cannot exist; fail fast instead of hitting 10s+ timeout
+        is_vercel = bool(os.environ.get("VERCEL") or os.environ.get("VERCEL_ENV"))
+        is_localhost_uri = target_uri.startswith(("mongodb://localhost", "mongodb://127.0.0.1"))
 
-            # Verify connection with ping command
-            await db.command("ping")
-            
-            db_client.client = client
-            db_client.db = db
-            logger.info(f"Successfully connected to MongoDB '{target_db}'.")
+        if not (is_vercel and is_localhost_uri and uri is None):
+            for attempt in range(1, max_retries + 1):
+                try:
+                    logger.info(
+                        f"Connecting to MongoDB database '{target_db}' (Attempt {attempt}/{max_retries})..."
+                    )
+                    client = AsyncIOMotorClient(
+                        target_uri,
+                        serverSelectionTimeoutMS=settings.MONGODB_CONNECT_TIMEOUT_MS,
+                        connectTimeoutMS=settings.MONGODB_CONNECT_TIMEOUT_MS,
+                        maxPoolSize=20,
+                        minPoolSize=2,
+                        retryWrites=True,
+                    )
+                    db = client[target_db]
 
-            # Initialize indexes and schema validations
-            await init_db_indexes(db_client.db)
-            return True
+                    # Verify connection with ping command
+                    await db.command("ping")
 
-        except (ServerSelectionTimeoutError, ConnectionFailure, PyMongoError) as exc:
+                    db_client.client = client
+                    db_client.db = db
+                    db_client.seeded = False
+                    logger.info(f"Successfully connected to MongoDB '{target_db}'.")
+
+                    # Initialize indexes and schema validations
+                    await init_db_indexes(db_client.db)
+                    return True
+
+                except (ServerSelectionTimeoutError, ConnectionFailure, PyMongoError) as exc:
+                    logger.warning(
+                        f"Connection attempt {attempt}/{max_retries} to MongoDB at {target_uri} failed: {exc}"
+                    )
+                    if attempt < max_retries:
+                        await asyncio.sleep(retry_delay_seconds * attempt)
+                except Exception as exc:
+                    logger.warning(f"Unexpected error connecting to MongoDB: {exc}")
+                    break
+        else:
             logger.warning(
-                f"Connection attempt {attempt}/{max_retries} to MongoDB at {target_uri} failed: {exc}"
+                "Vercel serverless environment detected with localhost MONGODB_URI. Skipping localhost connection attempts."
             )
-            if attempt < max_retries:
-                await asyncio.sleep(retry_delay_seconds * attempt)
-        except Exception as exc:
-            logger.warning(f"Unexpected error connecting to MongoDB: {exc}")
-            break
 
-    if uri is None and settings.ENVIRONMENT in ("development", "test"):
-        try:
-            logger.info("Initializing high-fidelity in-memory MongoDB client for development/testing...")
-            from mongomock_motor import AsyncMongoMockClient
-            mock_client = AsyncMongoMockClient()
-            db_client.client = mock_client
-            db_client.db = mock_client[target_db]
-            await init_db_indexes(db_client.db)
-            return True
-        except Exception as exc:
-            logger.warning(f"Could not initialize in-memory fallback MongoDB: {exc}")
+        if uri is None and settings.ENVIRONMENT in ("development", "test"):
+            try:
+                logger.info("Initializing high-fidelity in-memory MongoDB client for development/testing...")
+                from mongomock_motor import AsyncMongoMockClient
+                mock_client = AsyncMongoMockClient()
+                db_client.client = mock_client
+                db_client.db = mock_client[target_db]
+                db_client.seeded = False
+                await init_db_indexes(db_client.db)
+                return True
+            except Exception as exc:
+                logger.warning(f"Could not initialize in-memory fallback MongoDB: {exc}")
 
-    logger.warning("Could not establish live MongoDB connection. Operating in fallback/in-memory test mode.")
-    return False
+        logger.warning("Could not establish live MongoDB connection. Operating in fallback/in-memory test mode.")
+        return False
 
 
 async def close_mongo_connection() -> None:
@@ -112,6 +136,7 @@ async def close_mongo_connection() -> None:
         db_client.client.close()
         db_client.client = None
         db_client.db = None
+        db_client.seeded = False
         logger.info("MongoDB connection pool closed.")
 
 

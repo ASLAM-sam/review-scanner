@@ -115,3 +115,26 @@ async def test_legacy_paradise_demo_purged_and_jayas_kitchen_seeded(monkeypatch)
     assert seeded.contact_phone == "+91 96661 59311"
     assert await db[COLLECTION_RESTAURANT_SETTINGS].find_one({"slug": "paradise-restaurant"}) is None
 
+
+@pytest.mark.asyncio
+async def test_serverless_health_then_auth_seeding_order(monkeypatch):
+    """Verify cold-start /health followed by get_db() still guarantees admin & restaurant seeding."""
+    from app.api.deps import ensure_db_ready
+    from app.db.mongodb import close_mongo_connection, db_client
+
+    await close_mongo_connection()
+    monkeypatch.setenv("VERCEL", "1")
+    monkeypatch.setattr(settings, "ENVIRONMENT", "test")
+    monkeypatch.setattr(settings, "MONGODB_URI", "mongodb://localhost:27017")
+    monkeypatch.setattr(settings, "INITIAL_ADMIN_USERNAME", "aslam")
+    monkeypatch.setattr(settings, "INITIAL_ADMIN_PASSWORD", "aslam0077")
+
+    # Ensure cold start connects + seeds atomically without waiting 15s on localhost
+    db = await ensure_db_ready()
+    assert db is not None
+    assert db_client.seeded is True
+    assert await AuthService.authenticate(db, "aslam", "aslam0077") is not None
+
+    await close_mongo_connection()
+
+

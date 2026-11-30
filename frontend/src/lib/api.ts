@@ -31,6 +31,9 @@ export function getApiBaseUrl(): string {
     const saved = localStorage.getItem("custom_backend_url");
     if (saved && saved.trim()) {
       const clean = saved.trim().replace(/\/+$/, "");
+      if (clean.startsWith("/")) {
+        return clean;
+      }
       return clean.endsWith("/api/v1") ? clean : `${clean}/api/v1`;
     }
   }
@@ -39,10 +42,21 @@ export function getApiBaseUrl(): string {
   const envUrl = process.env.NEXT_PUBLIC_API_URL;
   if (envUrl && envUrl.trim()) {
     const clean = envUrl.trim().replace(/\/+$/, "");
+    if (clean.startsWith("/")) {
+      return clean;
+    }
+    // Never attempt insecure localhost calls from an HTTPS deployment
+    if (
+      typeof window !== "undefined" &&
+      window.location.protocol === "https:" &&
+      /^http:\/\/(localhost|127\.0\.0\.1)/i.test(clean)
+    ) {
+      return "/api/v1";
+    }
     return clean.endsWith("/api/v1") ? clean : `${clean}/api/v1`;
   }
 
-  // 3. Fallback for HTTPS production (e.g. Vercel)
+  // 3. Fallback for HTTPS production (routed through /api/v1/[...path] runtime proxy)
   if (typeof window !== "undefined" && window.location.protocol === "https:") {
     return "/api/v1";
   }
@@ -102,11 +116,17 @@ async function request<T>(endpoint: string, options: RequestInit = {}): Promise<
 
   if (!response.ok) {
     let errorMessage = `HTTP Error ${response.status}`;
-    try {
-      const errJson = await response.json();
-      errorMessage = errJson.message || errJson.detail || errorMessage;
-    } catch {
-      // Ignore JSON parse failure
+    const contentType = response.headers.get("content-type") || "";
+    if (contentType.includes("application/json")) {
+      try {
+        const errJson = await response.json();
+        errorMessage = errJson.message || errJson.detail || errorMessage;
+      } catch {
+        // Ignore JSON parse failure
+      }
+    } else if (response.status === 404) {
+      errorMessage =
+        "Backend API endpoint not found (404). Make sure BACKEND_URL is configured in Vercel or set your Backend API URL below.";
     }
     throw new APIError(errorMessage, response.status);
   }
