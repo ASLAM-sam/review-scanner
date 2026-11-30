@@ -39,6 +39,10 @@ class RestaurantService:
         if db is None:
             return cls.get_fallback_settings()
 
+        # Remove legacy demo 'paradise-restaurant' seed if this installation is configured for another restaurant
+        if settings.RESTAURANT_SLUG != "paradise-restaurant":
+            await db[COLLECTION_RESTAURANT_SETTINGS].delete_many({"slug": "paradise-restaurant"})
+
         existing = await db[COLLECTION_RESTAURANT_SETTINGS].find_one({"slug": settings.RESTAURANT_SLUG})
         if existing:
             # If DB was initialized with a localhost QR URL before production frontend URL was added to .env,
@@ -73,7 +77,11 @@ class RestaurantService:
         if db is None:
             return cls.get_fallback_settings()
 
-        doc = await db[COLLECTION_RESTAURANT_SETTINGS].find_one({"is_active": True})
+        doc = await db[COLLECTION_RESTAURANT_SETTINGS].find_one(
+            {"slug": settings.RESTAURANT_SLUG, "is_active": True}
+        )
+        if not doc:
+            doc = await db[COLLECTION_RESTAURANT_SETTINGS].find_one({"is_active": True})
         if not doc:
             return await cls.ensure_initial_settings(db)
 

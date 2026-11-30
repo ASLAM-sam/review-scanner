@@ -76,3 +76,42 @@ def test_webhook_rejects_empty_secret_in_production(monkeypatch):
 
     mock_sig = PaymentAdapter.generate_test_webhook_signature(b'{"event":"payment.refunded"}')
     assert PaymentAdapter.verify_webhook_signature(b'{"event":"payment.refunded"}', mock_sig) is False
+
+
+@pytest.mark.asyncio
+async def test_legacy_paradise_demo_purged_and_jayas_kitchen_seeded(monkeypatch):
+    """Verify legacy demo paradise-restaurant record is removed and Jaya's Kitchen seeds cleanly."""
+    client = AsyncMongoMockClient()
+    db = client["test_jayas_clean_db"]
+    await init_db_indexes(db)
+
+    # Seed legacy demo record first
+    legacy = RestaurantSettingsInDB(
+        name="Paradise Restaurant",
+        slug="paradise-restaurant",
+        google_review_url="https://g.page/r/old-demo",
+        qr_destination_url="http://localhost:3000/r/paradise-restaurant",
+        is_active=True,
+    )
+    await db[COLLECTION_RESTAURANT_SETTINGS].insert_one(legacy.model_dump(by_alias=False, exclude={"id"}))
+
+    monkeypatch.setattr(settings, "RESTAURANT_NAME", "Jaya's Kitchen")
+    monkeypatch.setattr(settings, "RESTAURANT_SLUG", "jayas-kitchen")
+    monkeypatch.setattr(
+        settings,
+        "RESTAURANT_DESCRIPTION",
+        "Casual restaurant serving Telugu regional dishes, biryanis, pulaos, starters, and soups",
+    )
+    monkeypatch.setattr(settings, "RESTAURANT_CONTACT_PHONE", "+91 96661 59311")
+    monkeypatch.setattr(
+        settings,
+        "RESTAURANT_ADDRESS",
+        "Badangpet, Nadergul, Main Road, Dawoodkhanguda, Hyderabad, Telangana 500112",
+    )
+
+    seeded = await RestaurantService.ensure_initial_settings(db)
+    assert seeded.name == "Jaya's Kitchen"
+    assert seeded.slug == "jayas-kitchen"
+    assert seeded.contact_phone == "+91 96661 59311"
+    assert await db[COLLECTION_RESTAURANT_SETTINGS].find_one({"slug": "paradise-restaurant"}) is None
+

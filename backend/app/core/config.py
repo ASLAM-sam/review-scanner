@@ -60,17 +60,17 @@ class Settings(BaseSettings):
     INITIAL_ADMIN_PASSWORD: str = "aslam0077"
 
     # Restaurant Installation Settings (Initial Defaults for this Installation)
-    RESTAURANT_NAME: str = "Paradise Restaurant"
-    RESTAURANT_SLUG: str = "paradise-restaurant"
-    RESTAURANT_DESCRIPTION: str = "Fine Dining & Authentic Cuisine"
+    RESTAURANT_NAME: str = "Jaya's Kitchen"
+    RESTAURANT_SLUG: str = "jayas-kitchen"
+    RESTAURANT_DESCRIPTION: str = "Casual restaurant serving Telugu regional dishes, biryanis, pulaos, starters, and soups"
     RESTAURANT_LOGO_URL: str = ""
     RESTAURANT_PRIMARY_COLOR: str = "#16a34a"
     RESTAURANT_SECONDARY_COLOR: str = "#15803d"
-    RESTAURANT_GOOGLE_REVIEW_URL: str = "https://g.page/r/your-google-review-link"
+    RESTAURANT_GOOGLE_REVIEW_URL: str = "https://www.google.com/maps/search/?api=1&query=Jaya%27s+Kitchen+Badangpet+Nadergul+Hyderabad+500112"
     RESTAURANT_QR_BASE_URL: str = "http://localhost:3000/r"
-    RESTAURANT_CONTACT_PHONE: str = ""
+    RESTAURANT_CONTACT_PHONE: str = "+91 96661 59311"
     RESTAURANT_CONTACT_EMAIL: str = ""
-    RESTAURANT_ADDRESS: str = ""
+    RESTAURANT_ADDRESS: str = "Badangpet, Nadergul, Main Road, Dawoodkhanguda, Hyderabad, Telangana 500112"
     RESTAURANT_TIMEZONE: str = "Asia/Kolkata"
 
     @field_validator("RESTAURANT_TIMEZONE")

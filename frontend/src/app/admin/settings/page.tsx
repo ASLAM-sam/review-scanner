@@ -144,7 +144,7 @@ export default function AdminSettingsPage() {
                   label="Restaurant Tagline / Description"
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
-                  placeholder="e.g. Authentic Artisan Italian Cuisine"
+                  placeholder="e.g. Casual restaurant serving regional dishes and biryanis"
                 />
 
                 <div>
@@ -203,14 +203,14 @@ export default function AdminSettingsPage() {
                     label="Phone Number"
                     value={contactPhone}
                     onChange={(e) => setContactPhone(e.target.value)}
-                    placeholder="+1 (555) 000-0000"
+                    placeholder="+91 90000 00000"
                   />
                   <Input
                     label="Contact Email"
                     type="email"
                     value={contactEmail}
                     onChange={(e) => setContactEmail(e.target.value)}
-                    placeholder="manager@restaurant.com"
+                    placeholder="owner@restaurant.com (optional)"
                   />
                 </div>
 
@@ -218,7 +218,7 @@ export default function AdminSettingsPage() {
                   label="Physical Address"
                   value={address}
                   onChange={(e) => setAddress(e.target.value)}
-                  placeholder="123 Gourmet Street, City, State"
+                  placeholder="Street, Area, City, State, PIN"
                 />
               </CardContent>
             </Card>
