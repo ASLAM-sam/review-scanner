@@ -81,8 +81,15 @@ app.add_middleware(
     allow_origins=settings.ALLOWED_ORIGINS,
     allow_origin_regex=settings.ALLOWED_ORIGIN_REGEX,
     allow_credentials=True,
-    allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allow_headers=[
+        "Content-Type",
+        "Authorization",
+        "Accept",
+        "Origin",
+        "X-Requested-With",
+        "X-Razorpay-Signature",
+    ],
     expose_headers=["Retry-After"],
 )
 
@@ -175,7 +182,7 @@ async def health_check():
     db = await ensure_db_ready()
     db_status = "connected" if db is not None else "disconnected"
     return {
-        "status": "healthy",
+        "status": "ok",
         "app": settings.APP_NAME,
         "environment": settings.ENVIRONMENT,
         "database": db_status,

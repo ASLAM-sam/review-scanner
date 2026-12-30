@@ -10,6 +10,9 @@ import { Input } from "@/components/ui/Input";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/Card";
 import { ErrorAlert } from "@/components/common/ErrorAlert";
 
+const BACKEND_NOT_CONFIGURED_MESSAGE =
+  "This frontend is not connected to a Backend API yet. Set BACKEND_URL in your Vercel frontend project (Production and Preview) to your backend URL (for example https://your-backend.vercel.app) and redeploy, or enter the backend URL below.";
+
 function isConnectionOrRoutingError(err: unknown): boolean {
   if (err instanceof APIError) {
     if ([0, 404, 502, 503, 504].includes(err.status)) {
@@ -19,6 +22,16 @@ function isConnectionOrRoutingError(err: unknown): boolean {
     return msg.includes("cannot connect") || msg.includes("backend") || msg.includes("not found");
   }
   return true;
+}
+
+function getConnectionMessage(err: unknown): string {
+  if (err instanceof APIError) {
+    if (err.code === "BACKEND_URL_NOT_CONFIGURED") {
+      return BACKEND_NOT_CONFIGURED_MESSAGE;
+    }
+    if (err.message) return err.message;
+  }
+  return "Cannot connect to the Backend API. Check that the backend deployment is online and that BACKEND_URL is configured.";
 }
 
 export default function AdminLoginPage() {
@@ -32,6 +45,7 @@ export default function AdminLoginPage() {
   const [showBackendConfig, setShowBackendConfig] = useState(false);
   const [backendUrlInput, setBackendUrlInput] = useState("");
   const [backendSuccess, setBackendSuccess] = useState("");
+  const [connectionMessage, setConnectionMessage] = useState("");
 
   useEffect(() => {
     if (typeof window !== "undefined") {
@@ -53,6 +67,7 @@ export default function AdminLoginPage() {
       })
       .catch((err) => {
         if (isConnectionOrRoutingError(err)) {
+          setConnectionMessage(getConnectionMessage(err));
           setShowBackendConfig(true);
         }
       });
@@ -60,7 +75,7 @@ export default function AdminLoginPage() {
 
   const handleSaveBackendUrl = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
-    const raw = backendUrlInput.trim().replace(/\/+$/, "").replace(/\/api\/v1\/?$/, "");
+    const raw = backendUrlInput.trim().replace(/\/+$/, "").replace(/\/api\/v1$/i, "");
     if (!raw) {
       setCustomBackendUrl("");
       setBackendSuccess("Cleared custom URL; using default proxy.");
@@ -76,10 +91,11 @@ export default function AdminLoginPage() {
       const contentType = testRes.headers.get("content-type") || "";
       if (testRes.ok && contentType.includes("application/json")) {
         const json = await testRes.json();
-        if (json?.status === "healthy") {
+        if (json?.status === "ok" || json?.status === "healthy") {
           if (json?.restaurant) {
             setRestaurantName(`${json.restaurant} — Admin Portal`);
           }
+          setConnectionMessage("");
           setBackendSuccess(`Connected to ${json.restaurant || "Backend"} successfully! You can sign in now.`);
           return;
         }
@@ -110,10 +126,12 @@ export default function AdminLoginPage() {
       if (err instanceof APIError) {
         setError(err.message);
         if (isConnectionOrRoutingError(err)) {
+          setConnectionMessage(getConnectionMessage(err));
           setShowBackendConfig(true);
         }
       } else {
         setError("Cannot connect to the backend server. Please verify your Backend API URL below.");
+        setConnectionMessage(getConnectionMessage(err));
         setShowBackendConfig(true);
       }
     } finally {
@@ -154,12 +172,17 @@ export default function AdminLoginPage() {
                     <Settings2 className="w-3.5 h-3.5" />
                     <span>Backend Server Connection</span>
                   </div>
-                  <p className="text-amber-800 text-[11px] leading-relaxed">
-                    Enter your deployed Backend Vercel URL (not the frontend URL) to connect this portal:
+                  <p
+                    className="text-amber-800 text-[11px] leading-relaxed"
+                    role={connectionMessage ? "status" : undefined}
+                  >
+                    {connectionMessage ||
+                      "Enter your deployed Backend Vercel URL (not the frontend URL) to connect this portal:"}
                   </p>
                   <div className="flex gap-2">
                     <input
                       type="url"
+                      aria-label="Backend API URL"
                       placeholder="https://your-backend.vercel.app"
                       value={backendUrlInput}
                       onChange={(e) => setBackendUrlInput(e.target.value)}
