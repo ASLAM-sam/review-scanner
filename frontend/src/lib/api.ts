@@ -25,35 +25,42 @@ import type {
   PaymentHistoryResult,
 } from "../types";
 
+export const CUSTOM_BACKEND_URL_KEY = "custom_backend_url";
+
+function toApiBaseUrl(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  const clean = raw.trim().replace(/\/+$/, "");
+  if (!clean || clean === "undefined" || clean === "null") {
+    return null;
+  }
+  if (clean.startsWith("/")) {
+    return clean === "/" ? "/api/v1" : clean;
+  }
+  if (!/^https?:\/\//i.test(clean)) {
+    return null;
+  }
+  return clean.endsWith("/api/v1") ? clean : `${clean}/api/v1`;
+}
+
 export function getApiBaseUrl(): string {
   // 1. Saved custom URL from client session
   if (typeof window !== "undefined") {
-    const saved = localStorage.getItem("custom_backend_url");
-    if (saved && saved.trim()) {
-      const clean = saved.trim().replace(/\/+$/, "");
-      if (clean.startsWith("/")) {
-        return clean;
-      }
-      return clean.endsWith("/api/v1") ? clean : `${clean}/api/v1`;
-    }
+    const saved = toApiBaseUrl(localStorage.getItem(CUSTOM_BACKEND_URL_KEY));
+    if (saved) return saved;
   }
 
-  // 2. Build-time environment variable
-  const envUrl = process.env.NEXT_PUBLIC_API_URL;
-  if (envUrl && envUrl.trim()) {
-    const clean = envUrl.trim().replace(/\/+$/, "");
-    if (clean.startsWith("/")) {
-      return clean;
-    }
+  // 2. Build-time environment variable. Next.js only inlines NEXT_PUBLIC_* vars into browser code.
+  const envUrl = toApiBaseUrl(process.env.NEXT_PUBLIC_API_URL);
+  if (envUrl) {
     // Never attempt insecure localhost calls from an HTTPS deployment
     if (
       typeof window !== "undefined" &&
       window.location.protocol === "https:" &&
-      /^http:\/\/(localhost|127\.0\.0\.1)/i.test(clean)
+      /^http:\/\/(localhost|127\.0\.0\.1)/i.test(envUrl)
     ) {
       return "/api/v1";
     }
-    return clean.endsWith("/api/v1") ? clean : `${clean}/api/v1`;
+    return envUrl;
   }
 
   // 3. Fallback for HTTPS production (routed through /api/v1/[...path] runtime proxy)
@@ -67,19 +74,22 @@ export function getApiBaseUrl(): string {
 
 export function setCustomBackendUrl(url: string): void {
   if (typeof window !== "undefined") {
-    if (!url || !url.trim()) {
-      localStorage.removeItem("custom_backend_url");
+    const clean = url.trim().replace(/\/+$/, "");
+    if (!clean) {
+      localStorage.removeItem(CUSTOM_BACKEND_URL_KEY);
     } else {
-      localStorage.setItem("custom_backend_url", url.trim());
+      localStorage.setItem(CUSTOM_BACKEND_URL_KEY, clean);
     }
   }
 }
 
 export class APIError extends Error {
   status: number;
-  constructor(message: string, status: number) {
+  code?: string;
+  constructor(message: string, status: number, code?: string) {
     super(message);
     this.status = status;
+    this.code = code;
     this.name = "APIError";
   }
 }
@@ -97,8 +107,16 @@ async function request<T>(endpoint: string, options: RequestInit = {}): Promise<
     headers.set("Authorization", `Bearer ${token}`);
   }
 
-  const baseUrl = getApiBaseUrl();
-  const url = `${baseUrl}${endpoint}`;
+  const baseUrl = getApiBaseUrl().replace(/\/+$/, "");
+  if (!baseUrl) {
+    throw new APIError(
+      "Backend API URL is not configured. Set BACKEND_URL in your Vercel project or configure it on the login page.",
+      503,
+      "BACKEND_URL_NOT_CONFIGURED"
+    );
+  }
+  const normalizedEndpoint = endpoint.startsWith("/") ? endpoint : `/${endpoint}`;
+  const url = `${baseUrl}${normalizedEndpoint}`;
 
   let response: Response;
   try {
@@ -116,11 +134,15 @@ async function request<T>(endpoint: string, options: RequestInit = {}): Promise<
 
   if (!response.ok) {
     let errorMessage = `HTTP Error ${response.status}`;
+    let errorCode: string | undefined;
     const contentType = response.headers.get("content-type") || "";
     if (contentType.includes("application/json")) {
       try {
         const errJson = await response.json();
         errorMessage = errJson.message || errJson.detail || errorMessage;
+        if (typeof errJson.code === "string") {
+          errorCode = errJson.code;
+        }
       } catch {
         // Ignore JSON parse failure
       }
@@ -128,7 +150,7 @@ async function request<T>(endpoint: string, options: RequestInit = {}): Promise<
       errorMessage =
         "Backend API endpoint not found (404). Make sure BACKEND_URL is configured in Vercel or set your Backend API URL below.";
     }
-    throw new APIError(errorMessage, response.status);
+    throw new APIError(errorMessage, response.status, errorCode);
   }
 
   const envelope: APIEnvelope<T> = await response.json();

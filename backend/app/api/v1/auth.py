@@ -39,14 +39,13 @@ async def login_admin(
     token = create_access_token(data={"sub": user.username})
     expires_in_seconds = settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60
 
-    # Set secure HttpOnly session cookie
-    is_prod = settings.ENVIRONMENT == "production"
+    # Set secure HttpOnly session cookie (SameSite=None + Secure for cross-site use)
     response.set_cookie(
         key="admin_access_token",
         value=token,
         max_age=expires_in_seconds,
         httponly=True,
-        secure=is_prod,
+        secure=settings.COOKIE_SECURE,
         samesite=settings.COOKIE_SAMESITE,
         path="/",
     )
@@ -71,6 +70,7 @@ async def logout_admin(
         key="admin_access_token",
         path="/",
         httponly=True,
+        secure=settings.COOKIE_SECURE,
         samesite=settings.COOKIE_SAMESITE,
     )
     return APIResponse(

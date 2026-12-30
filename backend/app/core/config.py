@@ -35,9 +35,19 @@ class Settings(BaseSettings):
     ALLOWED_ORIGINS: Union[List[str], str] = [
         "http://localhost:3000",
         "http://127.0.0.1:3000",
+        "https://review-scanner-eosin.vercel.app",
     ]
     ALLOWED_ORIGIN_REGEX: Optional[str] = r"^https:\/\/.*\.vercel\.app$"
-    COOKIE_SAMESITE: str = "lax"
+    COOKIE_SAMESITE: str = "none"
+    COOKIE_SECURE: bool = True
+
+    @field_validator("COOKIE_SAMESITE")
+    @classmethod
+    def validate_cookie_samesite(cls, v: str) -> str:
+        normalized = v.strip().lower()
+        if normalized not in {"lax", "strict", "none"}:
+            raise ValueError("COOKIE_SAMESITE must be one of: lax, strict, none")
+        return normalized
 
     @field_validator("ALLOWED_ORIGINS", mode="before")
     @classmethod
@@ -125,6 +135,8 @@ class Settings(BaseSettings):
             # In production, default must be inactive unless explicitly granted a complimentary trial
             if self.SUBSCRIPTION_STATUS_DEFAULT == "active" and not self.ALLOW_COMPLIMENTARY_TRIAL:
                 self.SUBSCRIPTION_STATUS_DEFAULT = "inactive"
+        if self.COOKIE_SAMESITE == "none":
+            self.COOKIE_SECURE = True
         return self
 
 
