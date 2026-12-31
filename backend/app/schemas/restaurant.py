@@ -4,7 +4,9 @@ Restaurant Configuration API Schemas
 
 from datetime import datetime
 from typing import Optional
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
+
+from app.core.validators import validate_google_review_url, validate_http_url
 
 
 class RestaurantPublicResponse(BaseModel):
@@ -41,3 +43,23 @@ class RestaurantUpdateRequest(BaseModel):
     contact_email: Optional[str] = Field(default=None, max_length=120)
     address: Optional[str] = Field(default=None, max_length=300)
 
+    @field_validator("google_review_url")
+    @classmethod
+    def check_google_review_url(cls, v: Optional[str]) -> Optional[str]:
+        if v is None:
+            return None
+        return validate_google_review_url(v, allow_empty=True)
+
+    @field_validator("qr_destination_url")
+    @classmethod
+    def check_qr_destination_url(cls, v: Optional[str]) -> Optional[str]:
+        if v is None:
+            return None
+        return validate_http_url(v, field_name="QR destination URL", allow_empty=False)
+
+    @field_validator("logo_url")
+    @classmethod
+    def check_logo_url(cls, v: Optional[str]) -> Optional[str]:
+        if v is None or v == "":
+            return v
+        return validate_http_url(v, field_name="Logo URL", allow_empty=True)

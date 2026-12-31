@@ -1,15 +1,18 @@
 """
-Subscription Lifecycle, Payment Verification, Expiry Enforcement & Permanent QR Test Suite
-Single-Tenant Independent Restaurant Deployment
+Manual Subscription Lifecycle, Expiry Enforcement, Audit History & Permanent QR Test Suite
+Single-Tenant Independent Restaurant Deployment (No online payment gateway)
 """
 
 from datetime import datetime, timedelta, timezone
 import pytest
+
 from app.core.config import settings
-from app.db.collections import COLLECTION_PAYMENT_RECORDS, COLLECTION_SUBSCRIPTION_RECORDS
-from app.models.subscription import SubscriptionRecord
-from app.services.payment_adapter import payment_adapter
-from app.services.subscription_service import add_calendar_month, subscription_service
+from app.db.collections import COLLECTION_SUBSCRIPTION_RECORDS
+from app.services.subscription_service import (
+    add_calendar_month,
+    add_calendar_months,
+    subscription_service,
+)
 
 
 # ==============================================================================
@@ -35,6 +38,14 @@ def test_calendar_month_arithmetic_jan_31_to_feb():
     assert res.day == 28
 
 
+def test_calendar_month_arithmetic_multi_month_anchor_preserved():
+    dt = datetime(2026, 1, 31, 12, 0, 0, tzinfo=timezone.utc)
+    res = add_calendar_months(dt, 2)
+    assert res.year == 2026
+    assert res.month == 3
+    assert res.day == 31
+
+
 def test_calendar_month_arithmetic_leap_year_feb_29():
     # 2028 is a leap year -> Feb has 29 days
     dt = datetime(2028, 1, 31, 12, 0, 0, tzinfo=timezone.utc)
@@ -43,7 +54,6 @@ def test_calendar_month_arithmetic_leap_year_feb_29():
     assert res.month == 2
     assert res.day == 29
 
-    # Feb 29 to March
     res_mar = add_calendar_month(res)
     assert res_mar.year == 2028
     assert res_mar.month == 3
@@ -59,7 +69,6 @@ def test_calendar_month_arithmetic_december_to_january():
 
 
 def test_calendar_month_arithmetic_31_day_to_30_day_month():
-    # May 31 to June 30
     dt = datetime(2026, 5, 31, 12, 0, 0, tzinfo=timezone.utc)
     res = add_calendar_month(dt)
     assert res.year == 2026
@@ -75,14 +84,13 @@ def test_calendar_month_arithmetic_31_day_to_30_day_month():
 async def test_permanent_qr_integrity_across_subscription_lifecycle(async_client, auth_headers, mock_db):
     """
     CRITICAL TEST:
-    The QR code URL must be permanent and identical before expiry, during expiry, and after renewal.
+    The QR code URL must remain permanent and identical before expiry, during expiry, and after manual renewal.
     """
-    # 1. Fetch QR details while subscription is initially active
+    # 1. Fetch QR details while subscription is active
     qr_res_1 = await async_client.get("/api/v1/admin/qr", headers=auth_headers)
     assert qr_res_1.status_code == 200
-    qr_data_1 = qr_res_1.json()["data"]
-    initial_url = qr_data_1["destination_url"]
-    initial_slug = qr_data_1["slug"]
+    initial_url = qr_res_1.json()["data"]["destination_url"]
+    initial_slug = qr_res_1.json()["data"]["slug"]
 
     # 2. Expire the subscription
     past_date = datetime.now(timezone.utc) - timedelta(days=5)
@@ -99,63 +107,39 @@ async def test_permanent_qr_integrity_across_subscription_lifecycle(async_client
         "updated_at": past_date,
     })
 
-    # Verify status is expired
-    status_str = await subscription_service.get_current_status(mock_db)
-    assert status_str == "expired"
+    assert await subscription_service.get_current_status(mock_db) == "expired"
 
-    # 3. Check QR details while subscription is expired
+    # 3. Check QR details while expired -> identical URL
     qr_res_2 = await async_client.get("/api/v1/admin/qr", headers=auth_headers)
     assert qr_res_2.status_code == 200
-    qr_data_2 = qr_res_2.json()["data"]
-    expired_url = qr_data_2["destination_url"]
-    expired_slug = qr_data_2["slug"]
+    assert qr_res_2.json()["data"]["destination_url"] == initial_url
+    assert qr_res_2.json()["data"]["slug"] == initial_slug
 
-    # Must be 100% IDENTICAL
-    assert expired_url == initial_url
-    assert expired_slug == initial_slug
+    # 4. Customer resolves expired QR -> blocked
+    resolve_expired = await async_client.get(f"/api/v1/public/qr/resolve?slug={initial_slug}")
+    assert resolve_expired.status_code == 200
+    assert resolve_expired.json()["data"]["subscription_status"] == "expired"
+    assert resolve_expired.json()["data"]["redirect_url"] is None
 
-    # 4. Customer scans expired QR
-    scan_res = await async_client.post("/api/v1/public/qr/scan")
-    assert scan_res.status_code == 200
-    scan_data = scan_res.json()["data"]
-    assert scan_data["subscription_status"] == "expired"
-    assert scan_data["destination_url"] == initial_url
-
-    # 5. Admin renews subscription
-    order_res = await async_client.post("/api/v1/admin/subscription/create-order", headers=auth_headers)
-    assert order_res.status_code == 200
-    order_data = order_res.json()["data"]
-    order_id = order_data["order_id"]
-    payment_id = "pay_test_renewal_123"
-    valid_sig = payment_adapter.generate_test_signature(order_id, payment_id)
-
-    verify_res = await async_client.post(
-        "/api/v1/admin/subscription/verify-payment",
-        json={
-            "razorpay_order_id": order_id,
-            "razorpay_payment_id": payment_id,
-            "razorpay_signature": valid_sig,
-        },
+    # 5. Admin manually renews subscription (+1 month)
+    renew_res = await async_client.post(
+        "/api/v1/admin/subscription/extend",
+        json={"months": 1, "payment_reference": "CASH-2026-001", "notes": "Collected ₹249 cash"},
         headers=auth_headers,
     )
-    assert verify_res.status_code == 200
-    assert verify_res.json()["data"]["subscription_status"] == "active"
+    assert renew_res.status_code == 200
+    assert renew_res.json()["data"]["subscription"]["status"] == "active"
 
-    # 6. Check QR details after renewal
+    # 6. QR URL remains identical and direct redirect resumes immediately
     qr_res_3 = await async_client.get("/api/v1/admin/qr", headers=auth_headers)
     assert qr_res_3.status_code == 200
-    qr_data_3 = qr_res_3.json()["data"]
-    renewed_url = qr_data_3["destination_url"]
-    renewed_slug = qr_data_3["slug"]
+    assert qr_res_3.json()["data"]["destination_url"] == initial_url
+    assert qr_res_3.json()["data"]["slug"] == initial_slug
 
-    # Absolute proof: QR URL has NOT changed
-    assert renewed_url == initial_url
-    assert renewed_slug == initial_slug
-
-    # Customer scans renewed QR -> active
-    scan_res_active = await async_client.post("/api/v1/public/qr/scan")
-    assert scan_res_active.status_code == 200
-    assert scan_res_active.json()["data"]["subscription_status"] == "active"
+    resolve_active = await async_client.get(f"/api/v1/public/qr/resolve?slug={initial_slug}")
+    assert resolve_active.status_code == 200
+    assert resolve_active.json()["data"]["subscription_status"] == "active"
+    assert resolve_active.json()["data"]["redirect_url"] == "https://g.page/r/test-review"
 
 
 # ==============================================================================
@@ -164,11 +148,7 @@ async def test_permanent_qr_integrity_across_subscription_lifecycle(async_client
 
 @pytest.mark.asyncio
 async def test_customer_api_blocked_when_subscription_expired(async_client, mock_db):
-    """
-    Verify that customer endpoints strictly reject access when subscription is expired.
-    Direct API requests cannot bypass server-side checks.
-    """
-    # 1. Force expired state
+    """Customer endpoints strictly reject access when subscription is expired."""
     past = datetime.now(timezone.utc) - timedelta(days=2)
     await mock_db[COLLECTION_SUBSCRIPTION_RECORDS].delete_many({})
     await mock_db[COLLECTION_SUBSCRIPTION_RECORDS].insert_one({
@@ -183,12 +163,10 @@ async def test_customer_api_blocked_when_subscription_expired(async_client, mock
         "updated_at": past,
     })
 
-    # Public restaurant config returns subscription_status="expired"
     res = await async_client.get("/api/v1/public/restaurant")
     assert res.status_code == 200
     assert res.json()["data"]["subscription_status"] == "expired"
 
-    # Feedback submission is strictly blocked with HTTP 403 SUBSCRIPTION_EXPIRED
     fb_res = await async_client.post(
         "/api/v1/public/feedback",
         json={
@@ -202,7 +180,6 @@ async def test_customer_api_blocked_when_subscription_expired(async_client, mock
     assert fb_res.status_code == 403
     assert "SUBSCRIPTION_EXPIRED" in fb_res.json()["detail"]
 
-    # Review click is strictly blocked with HTTP 403 SUBSCRIPTION_EXPIRED
     click_res = await async_client.post(
         "/api/v1/public/review-click",
         json={"session_id": "test-session-expired"},
@@ -210,22 +187,18 @@ async def test_customer_api_blocked_when_subscription_expired(async_client, mock
     assert click_res.status_code == 403
     assert "SUBSCRIPTION_EXPIRED" in click_res.json()["detail"]
 
-    # Prompts retrieval is strictly blocked with HTTP 403 SUBSCRIPTION_EXPIRED
     prompt_res = await async_client.get("/api/v1/public/prompts")
     assert prompt_res.status_code == 403
     assert "SUBSCRIPTION_EXPIRED" in prompt_res.json()["detail"]
 
 
 # ==============================================================================
-# 4. Admin Access & Renewal Flow During Expiry
+# 4. Manual Activation, Extension, Renewal & Deactivation Workflows
 # ==============================================================================
 
 @pytest.mark.asyncio
 async def test_admin_can_access_and_renew_when_subscription_is_expired(async_client, auth_headers, mock_db):
-    """
-    Administrators must NOT be locked out when subscription expires.
-    Admins can view status and complete renewal.
-    """
+    """Admins remain able to inspect and manually renew an expired subscription."""
     past = datetime.now(timezone.utc) - timedelta(days=1)
     await mock_db[COLLECTION_SUBSCRIPTION_RECORDS].delete_many({})
     await mock_db[COLLECTION_SUBSCRIPTION_RECORDS].insert_one({
@@ -240,119 +213,62 @@ async def test_admin_can_access_and_renew_when_subscription_is_expired(async_cli
         "updated_at": past,
     })
 
-    # Admin accesses subscription details
     sub_res = await async_client.get("/api/v1/admin/subscription", headers=auth_headers)
     assert sub_res.status_code == 200
     sub_data = sub_res.json()["data"]
     assert sub_data["status"] == "expired"
     assert sub_data["is_expired"] is True
-    assert sub_data["can_renew"] is True
     assert sub_data["amount_paise"] == 24900
     assert sub_data["amount_display"] == "₹249"
 
-    # Admin initiates renewal order
-    order_res = await async_client.post("/api/v1/admin/subscription/create-order", headers=auth_headers)
-    assert order_res.status_code == 200
-    order_data = order_res.json()["data"]
-    assert order_data["amount_paise"] == 24900
-    assert order_data["currency"] == "INR"
-
-    # Admin verifies payment
-    order_id = order_data["order_id"]
-    payment_id = "pay_test_expired_renewal"
-    signature = payment_adapter.generate_test_signature(order_id, payment_id)
-
-    verify_res = await async_client.post(
-        "/api/v1/admin/subscription/verify-payment",
-        json={
-            "razorpay_order_id": order_id,
-            "razorpay_payment_id": payment_id,
-            "razorpay_signature": signature,
-        },
+    renew_res = await async_client.post(
+        "/api/v1/admin/subscription/extend",
+        json={"months": 1, "payment_reference": "UPI-REF-9988", "notes": "Verified UPI payment"},
         headers=auth_headers,
     )
-    assert verify_res.status_code == 200
-    verify_data = verify_res.json()["data"]
-    assert verify_data["success"] is True
-    assert verify_data["subscription_status"] == "active"
-
-    # Verify subscription status is now active in database
-    sub_status = await subscription_service.get_current_status(mock_db)
-    assert sub_status == "active"
-
-
-# ==============================================================================
-# 5. Payment Security & Tampering Protections
-# ==============================================================================
-
-@pytest.mark.asyncio
-async def test_invalid_signature_rejected(async_client, auth_headers):
-    """Tampered or invalid payment signature must be strictly rejected with HTTP 400."""
-    response = await async_client.post(
-        "/api/v1/admin/subscription/verify-payment",
-        json={
-            "razorpay_order_id": "order_test_fake_123",
-            "razorpay_payment_id": "pay_test_fake_123",
-            "razorpay_signature": "tampered_invalid_signature_hash_xyz",
-        },
-        headers=auth_headers,
-    )
-    assert response.status_code == 400
-    assert "verification failed" in response.json()["detail"].lower()
+    assert renew_res.status_code == 200
+    assert renew_res.json()["data"]["subscription"]["status"] == "active"
+    assert renew_res.json()["data"]["subscription"]["action"] == "renewed"
+    assert await subscription_service.get_current_status(mock_db) == "active"
 
 
 @pytest.mark.asyncio
-async def test_duplicate_verification_is_idempotent(async_client, auth_headers, mock_db):
-    """
-    Submitting the same verified order twice must NOT extend the subscription period twice.
-    """
-    order_res = await async_client.post("/api/v1/admin/subscription/create-order", headers=auth_headers)
-    assert order_res.status_code == 200
-    order_data = order_res.json()["data"]
-    order_id = order_data["order_id"]
-    payment_id = "pay_idempotency_test_1"
-    signature = payment_adapter.generate_test_signature(order_id, payment_id)
+async def test_manual_activate_custom_dates_and_audit_history(async_client, auth_headers, mock_db):
+    """Admin can activate with explicit start/expiry dates and verify audit metadata."""
+    start = datetime.now(timezone.utc) - timedelta(hours=1)
+    expiry = datetime.now(timezone.utc) + timedelta(days=45)
 
-    # First verification
-    res1 = await async_client.post(
-        "/api/v1/admin/subscription/verify-payment",
+    res = await async_client.post(
+        "/api/v1/admin/subscription/activate",
         json={
-            "razorpay_order_id": order_id,
-            "razorpay_payment_id": payment_id,
-            "razorpay_signature": signature,
+            "started_at": start.isoformat(),
+            "expires_at": expiry.isoformat(),
+            "payment_reference": "RCPT-42",
+            "notes": "Manual offline payment verified",
         },
         headers=auth_headers,
     )
-    assert res1.status_code == 200
-    expiry_1 = res1.json()["data"]["expires_at"]
+    assert res.status_code == 200
+    sub = res.json()["data"]["subscription"]
+    assert sub["status"] == "active"
+    assert sub["action"] == "activated"
+    assert sub["payment_reference"] == "RCPT-42"
+    assert sub["updated_by"] == "aslam"
 
-    # Second verification (duplicate request / retry)
-    res2 = await async_client.post(
-        "/api/v1/admin/subscription/verify-payment",
-        json={
-            "razorpay_order_id": order_id,
-            "razorpay_payment_id": payment_id,
-            "razorpay_signature": signature,
-        },
-        headers=auth_headers,
-    )
-    assert res2.status_code == 200
-    expiry_2 = res2.json()["data"]["expires_at"]
-
-    # Expiry must be identical: no double extension (within 1 second accounting for DB BSON millisecond truncation)
-    dt1 = datetime.fromisoformat(expiry_1.replace("Z", "+00:00"))
-    dt2 = datetime.fromisoformat(expiry_2.replace("Z", "+00:00"))
-    assert abs((dt1 - dt2).total_seconds()) < 1.0
+    hist_res = await async_client.get("/api/v1/admin/subscription/history", headers=auth_headers)
+    assert hist_res.status_code == 200
+    hist = hist_res.json()["data"]
+    assert hist["total"] >= 1
+    assert hist["records"][0]["action"] == "activated"
+    assert hist["records"][0]["payment_reference"] == "RCPT-42"
+    assert hist["records"][0]["notes"] == "Manual offline payment verified"
+    assert hist["records"][0]["updated_by"] == "aslam"
 
 
 @pytest.mark.asyncio
 async def test_early_renewal_extends_from_existing_expiry(async_client, auth_headers, mock_db):
-    """
-    When renewing early before expiry, the subscription period must extend from the
-    existing expiry date, NOT from the current moment (which would shorten the paid duration).
-    """
+    """Extending an active subscription adds calendar months to existing expires_at."""
     now = datetime.now(timezone.utc)
-    # Existing subscription expires in 15 days
     existing_expiry = now + timedelta(days=15)
     await mock_db[COLLECTION_SUBSCRIPTION_RECORDS].delete_many({})
     await mock_db[COLLECTION_SUBSCRIPTION_RECORDS].insert_one({
@@ -370,152 +286,93 @@ async def test_early_renewal_extends_from_existing_expiry(async_client, auth_hea
         "updated_at": now,
     })
 
-    # Create and verify renewal
-    order_res = await async_client.post("/api/v1/admin/subscription/create-order", headers=auth_headers)
-    order_id = order_res.json()["data"]["order_id"]
-    payment_id = "pay_early_renewal_test"
-    signature = payment_adapter.generate_test_signature(order_id, payment_id)
+    res = await async_client.post(
+        "/api/v1/admin/subscription/extend",
+        json={"months": 1},
+        headers=auth_headers,
+    )
+    assert res.status_code == 200
+    new_expiry_str = res.json()["data"]["subscription"]["expires_at"]
+    new_expiry = datetime.fromisoformat(new_expiry_str.replace("Z", "+00:00"))
+    expected_expiry = add_calendar_month(existing_expiry)
+    assert abs((new_expiry - expected_expiry).total_seconds()) < 5
+    assert res.json()["data"]["subscription"]["action"] == "extended"
 
-    verify_res = await async_client.post(
-        "/api/v1/admin/subscription/verify-payment",
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("target_status", ["inactive", "cancelled"])
+async def test_manual_deactivate_and_cancel_block_qr_redirect(async_client, auth_headers, target_status):
+    """Deactivating or cancelling immediately blocks customer QR resolution."""
+    res = await async_client.post(
+        "/api/v1/admin/subscription/deactivate",
+        json={"status": target_status, "notes": f"Paused ({target_status})"},
+        headers=auth_headers,
+    )
+    assert res.status_code == 200
+    assert res.json()["data"]["subscription"]["status"] == target_status
+
+    qr_resolve = await async_client.get("/api/v1/public/qr/resolve?slug=paradise-test-restaurant")
+    assert qr_resolve.status_code == 200
+    assert qr_resolve.json()["data"]["subscription_status"] == target_status
+    assert qr_resolve.json()["data"]["redirect_url"] is None
+
+
+@pytest.mark.asyncio
+async def test_manual_update_rejects_invalid_dates(async_client, auth_headers):
+    """Invalid date ranges and past expiry dates for active status must be rejected."""
+    now = datetime.now(timezone.utc)
+    # Expiry before start
+    res1 = await async_client.post(
+        "/api/v1/admin/subscription/activate",
         json={
-            "razorpay_order_id": order_id,
-            "razorpay_payment_id": payment_id,
-            "razorpay_signature": signature,
+            "started_at": (now + timedelta(days=10)).isoformat(),
+            "expires_at": (now + timedelta(days=5)).isoformat(),
         },
         headers=auth_headers,
     )
-    assert verify_res.status_code == 200
-    new_expiry_str = verify_res.json()["data"]["expires_at"]
-    new_expiry = datetime.fromisoformat(new_expiry_str.replace("Z", "+00:00"))
+    assert res1.status_code == 400
 
-    # Expected new expiry: 1 calendar month added to the existing_expiry
-    expected_expiry = add_calendar_month(existing_expiry)
-    assert abs((new_expiry - expected_expiry).total_seconds()) < 5
-
-
-# ==============================================================================
-# 6. Webhook Processing Tests
-# ==============================================================================
-
-@pytest.mark.asyncio
-async def test_webhook_payment_captured_success(async_client, mock_db):
-    """Valid signed payment.captured webhook activates subscription."""
-    import json
-    order_id = "order_webhook_test_101"
-    payment_id = "pay_webhook_test_101"
-    payload = {
-        "event": "payment.captured",
-        "id": "evt_test_101",
-        "payload": {
-            "payment": {
-                "entity": {
-                    "id": payment_id,
-                    "order_id": order_id,
-                    "amount": 24900,
-                    "currency": "INR",
-                    "status": "captured",
-                }
-            }
+    # Active status with past expiry
+    res2 = await async_client.put(
+        "/api/v1/admin/subscription",
+        json={
+            "status": "active",
+            "expires_at": (now - timedelta(days=1)).isoformat(),
         },
-    }
-    raw_body = json.dumps(payload).encode("utf-8")
-    sig = payment_adapter.generate_test_webhook_signature(raw_body)
-
-    res = await async_client.post(
-        "/api/v1/webhook/razorpay",
-        content=raw_body,
-        headers={
-            "Content-Type": "application/json",
-            "X-Razorpay-Signature": sig,
-        },
+        headers=auth_headers,
     )
-    assert res.status_code == 200
-    assert res.json()["result"]["status"] == "success"
-
-    # Verify subscription is now active in database
-    status_str = await subscription_service.get_current_status(mock_db)
-    assert status_str == "active"
-
-
-@pytest.mark.asyncio
-async def test_webhook_invalid_signature_rejected(async_client):
-    """Webhook with invalid signature must be rejected with HTTP 400."""
-    import json
-    payload = {"event": "payment.captured", "id": "evt_fake"}
-    raw_body = json.dumps(payload).encode("utf-8")
-
-    res = await async_client.post(
-        "/api/v1/webhook/razorpay",
-        content=raw_body,
-        headers={
-            "Content-Type": "application/json",
-            "X-Razorpay-Signature": "invalid_signature_tampered",
-        },
-    )
-    assert res.status_code == 400
-    assert "invalid webhook signature" in res.json()["detail"].lower()
-
-
-@pytest.mark.asyncio
-async def test_webhook_amount_mismatch_rejected(async_client, mock_db):
-    """Webhook with tampered payment amount must be rejected."""
-    import json
-    payload = {
-        "event": "payment.captured",
-        "id": "evt_amount_mismatch",
-        "payload": {
-            "payment": {
-                "entity": {
-                    "id": "pay_tampered_1",
-                    "order_id": "order_tampered_1",
-                    "amount": 100,  # Only ₹1 instead of ₹249
-                    "currency": "INR",
-                    "status": "captured",
-                }
-            }
-        },
-    }
-    raw_body = json.dumps(payload).encode("utf-8")
-    sig = payment_adapter.generate_test_webhook_signature(raw_body)
-
-    res = await async_client.post(
-        "/api/v1/webhook/razorpay",
-        content=raw_body,
-        headers={
-            "Content-Type": "application/json",
-            "X-Razorpay-Signature": sig,
-        },
-    )
-    assert res.status_code == 200
-    assert res.json()["result"]["status"] == "error"
-    assert res.json()["result"]["reason"] == "amount_mismatch"
+    assert res2.status_code == 400
 
 
 # ==============================================================================
-# 7. Payment History & Audit Tests
+# 5. Authorization & Security Tests
 # ==============================================================================
 
 @pytest.mark.asyncio
-async def test_payment_history_audit(async_client, auth_headers, mock_db):
-    """Admin can view payment transaction history."""
-    now = datetime.now(timezone.utc)
-    await mock_db[COLLECTION_PAYMENT_RECORDS].insert_one({
-        "payment_id": "pay_history_1",
-        "payment_provider": "razorpay",
-        "provider_order_id": "order_history_1",
-        "provider_payment_id": "pay_rzp_history_1",
-        "amount_paise": 24900,
-        "currency": "INR",
-        "status": "verified",
-        "created_at": now,
-        "verified_at": now,
-    })
+async def test_unauthorized_manual_subscription_requests_rejected(async_client):
+    """All manual subscription endpoints must reject anonymous/unauthenticated callers."""
+    assert (await async_client.get("/api/v1/admin/subscription")).status_code == 401
+    assert (await async_client.get("/api/v1/admin/subscription/history")).status_code == 401
+    assert (await async_client.post("/api/v1/admin/subscription/activate", json={"months": 1})).status_code == 401
+    assert (await async_client.post("/api/v1/admin/subscription/extend", json={"months": 1})).status_code == 401
+    assert (
+        await async_client.post("/api/v1/admin/subscription/deactivate", json={"status": "inactive"})
+    ).status_code == 401
+    assert (
+        await async_client.put("/api/v1/admin/subscription", json={"status": "active"})
+    ).status_code == 401
 
-    res = await async_client.get("/api/v1/admin/subscription/payments", headers=auth_headers)
-    assert res.status_code == 200
-    data = res.json()["data"]
-    assert data["total"] >= 1
-    assert data["payments"][0]["payment_id"] == "pay_history_1"
-    assert data["payments"][0]["amount_display"] == "₹249"
-    assert data["payments"][0]["status"] == "verified"
+
+@pytest.mark.asyncio
+async def test_manual_mutations_fail_closed_when_db_unavailable():
+    """Manual subscription updates must return HTTP 503 if MongoDB is unavailable."""
+    from fastapi import HTTPException
+    from app.schemas.subscription import ManualSubscriptionActivateRequest
+
+    with pytest.raises(HTTPException) as exc_info:
+        await subscription_service.activate_manual(
+            db=None,
+            payload=ManualSubscriptionActivateRequest(months=1),
+            admin_username="aslam",
+        )
+    assert exc_info.value.status_code == 503

@@ -4,6 +4,7 @@ Handles customer feedback collection and Google Review link click recording.
 Enforces compliance: customer remains in full control, no fake reviews, no selective gating.
 """
 
+from datetime import datetime, timedelta, timezone
 from typing import Optional
 from motor.motor_asyncio import AsyncIOMotorDatabase
 
@@ -83,22 +84,27 @@ class FeedbackService:
         db: Optional[AsyncIOMotorDatabase],
         session_id: str,
         custom_url: Optional[str] = None,
+        dedup_window_minutes: int = 5,
     ) -> str:
         """
-        Record an intentional click to the restaurant's Google Review page.
+        Record an intentional click or direct redirect to the restaurant's Google Review page.
         SECURITY: Target URL is strictly determined by authoritative restaurant configuration.
         Prevents open redirect / target injection attacks.
+        Deduplicates repeated events from the same session within the configured window.
         """
         restaurant = await restaurant_service.get_settings(db)
-        
+
         # Authoritative URL from verified server-side restaurant configuration only
         target_url = restaurant.google_review_url
 
-        if db is not None:
+        if db is not None and target_url:
             try:
-                # Deduplicate repeated clicks from the same session within 5 minutes
+                cutoff = datetime.now(timezone.utc) - timedelta(minutes=dedup_window_minutes)
                 recent_click = await db[COLLECTION_REVIEW_LINK_CLICKS].find_one(
-                    {"session_id": session_id}
+                    {
+                        "session_id": session_id,
+                        "created_at": {"$gte": cutoff},
+                    }
                 )
                 if not recent_click:
                     click_event = ReviewLinkClickEvent(
@@ -108,9 +114,11 @@ class FeedbackService:
                     await db[COLLECTION_REVIEW_LINK_CLICKS].insert_one(
                         click_event.model_dump(by_alias=False, exclude={"id"})
                     )
-                    logger.info(f"Recorded Google Review link click for session {session_id}")
+                    logger.info(f"Recorded Google Review redirect/click for session {session_id}")
                 else:
-                    logger.debug(f"Repeated review click from existing session {session_id} recorded without inflation")
+                    logger.debug(
+                        f"Repeated review click from session {session_id} within {dedup_window_minutes}m deduplicated"
+                    )
             except Exception as exc:
                 logger.warning(f"Error persisting review link click: {exc}")
 

@@ -60,8 +60,7 @@ class RateLimiterMiddleware(BaseHTTPMiddleware):
             "auth": defaultdict(list),
             "feedback": defaultdict(list),
             "scan": defaultdict(list),
-            "payment": defaultdict(list),
-            "webhook": defaultdict(list),
+            "subscription": defaultdict(list),
         }
         self.window_seconds = 60
         self.last_cleanup = time.time()
@@ -112,13 +111,9 @@ class RateLimiterMiddleware(BaseHTTPMiddleware):
             category = "auth"
             limit = 10  # Max 10 login attempts per minute (brute-force defense)
             window = 60
-        elif "/subscription/create-order" in path or "/subscription/verify-payment" in path:
-            category = "payment"
-            limit = settings.RATE_LIMIT_PAYMENT_PER_MINUTE
-            window = 60
-        elif "/webhook" in path:
-            category = "webhook"
-            limit = settings.RATE_LIMIT_WEBHOOK_PER_MINUTE
+        elif "/admin/subscription" in path:
+            category = "subscription"
+            limit = settings.RATE_LIMIT_SUBSCRIPTION_PER_MINUTE
             window = 60
         elif "/public/feedback" in path:
             category = "feedback"

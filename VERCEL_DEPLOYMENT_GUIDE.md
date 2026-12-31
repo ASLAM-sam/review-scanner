@@ -92,9 +92,10 @@ Serverless functions on Vercel require a persistent cloud database.
 | `RESTAURANT_DESCRIPTION` | `Authentic Fine Dining Cuisine` | Short bio / tagline |
 | `RESTAURANT_GOOGLE_REVIEW_URL` | `https://g.page/r/your-google-review-link` | Live Google Maps review invitation link |
 | `RESTAURANT_QR_BASE_URL` | `https://paradise-restaurant.vercel.app/r` | Public QR base URL |
-| `RAZORPAY_KEY_ID` | `rzp_live_...` (or `rzp_test_...`) | Razorpay API key ID |
-| `RAZORPAY_KEY_SECRET` | `<your-razorpay-key-secret>` | Razorpay API key secret |
-| `RAZORPAY_WEBHOOK_SECRET` | `<your-webhook-secret>` | Razorpay webhook verification secret |
+| `SUBSCRIPTION_REQUIRED` | `True` | Enforce active subscription before redirecting QR scans |
+| `SUBSCRIPTION_STATUS_DEFAULT` | `inactive` | Production default until manually activated |
+| `SUBSCRIPTION_AMOUNT_PAISE` | `24900` | Monthly plan price in integer paise (₹249) |
+| `PAYMENT_CURRENCY` | `INR` | Display currency for plan |
 
 7. Click **Deploy**.
 8. Once deployed, note your backend domain (e.g., `https://paradise-restaurant-api.vercel.app`).
@@ -125,22 +126,14 @@ Serverless functions on Vercel require a persistent cloud database.
 
 ---
 
-## 5. Step 4: Configure Razorpay Webhook
+## 5. Step 4: Manual Subscription Activation
 
-1. Log into your [Razorpay Dashboard](https://dashboard.razorpay.com).
-2. Go to **Settings** -> **Webhooks**.
-3. Click **Add New Webhook**.
-4. Set the **Webhook URL**:
-   ```
-   https://paradise-restaurant-api.vercel.app/api/v1/subscription/webhook
-   ```
-5. Set the **Secret**: Enter the exact secret you configured in `RAZORPAY_WEBHOOK_SECRET`.
-6. Select the **Active Events**:
-   * `payment.captured`
-   * `payment.failed`
-   * `order.paid`
-   * `payment.refunded`
-7. Click **Create Webhook**.
+Online payment gateways and webhooks are not used in this application. Subscriptions (₹249/month) are managed manually:
+
+1. Collect ₹249 from the restaurant offline and verify receipt.
+2. Log in at `https://<your-frontend-domain>/admin/login` and open **Subscription** (`/admin/subscription`).
+3. Click **Renew +1 Month** / **Activate Using Dates** (optionally recording an offline receipt reference and note).
+4. Verify the status switches to **ACTIVE** and the permanent QR URL immediately redirects customers to Google Reviews.
 
 ---
 
@@ -151,6 +144,6 @@ After deployment, test the following endpoints on your live Vercel URLs:
 - [ ] **Backend Health Check:** Open `https://paradise-restaurant-api.vercel.app/api/v1/health` -> verify `"database": "connected"`.
 - [ ] **Admin Login:** Open `https://paradise-restaurant.vercel.app/admin/login` -> log in with your configured admin credentials.
 - [ ] **Admin Dashboard:** Verify 4 business metrics (Total Scans, Feedback, Review Clicks, 12-Month Table).
-- [ ] **QR Feedback Experience:** Open `https://paradise-restaurant.vercel.app/r/paradise-restaurant` on a mobile browser or mobile devtools -> submit feedback.
-- [ ] **Google Review Button:** Click "Write a Review on Google" -> verify external tab opens and click metric increments on dashboard.
+- [ ] **Manual Subscription:** Activate/extend subscription on `/admin/subscription` and verify an audit entry appears in Subscription History.
+- [ ] **Direct QR Redirect:** Open `https://paradise-restaurant.vercel.app/r/<restaurant-slug>` -> verify HTTP `302` redirect directly to the configured Google Review URL (or `/service-expired` when inactive/expired).
 - [ ] **Permanent QR Code:** Download the PNG and SVG collateral from the Admin QR page.

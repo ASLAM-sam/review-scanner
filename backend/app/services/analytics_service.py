@@ -121,9 +121,10 @@ class AnalyticsService:
                 m: {"scans": 0, "feedbacks": 0, "review_clicks": 0} for m in twelve_months
             }
 
-            # A. Aggregate QR Scans (filtered by bot and 12-month start boundary)
+            # A. Aggregate QR Scans (unique human scans matching summary.total_scans definition)
             scans_match = {
                 "is_bot": {"$ne": True},
+                "$or": [{"is_unique": True}, {"is_unique": {"$exists": False}}],
                 "created_at": {"$gte": start_utc},
             }
             await cls._aggregate_collection(

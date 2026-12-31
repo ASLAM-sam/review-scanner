@@ -14,7 +14,7 @@ class SubscriptionRecord(BaseModel):
     plan_name: str = Field(default="Standard Monthly", max_length=100)
     status: str = Field(
         default="active",
-        description="'inactive', 'pending', 'active', 'expired', 'payment_failed', 'cancelled'",
+        description="'active', 'inactive', 'expired', 'cancelled'",
     )
     amount_paise: int = Field(default=24900, description="Amount in integer paise (e.g. 24900 = ₹249)")
     currency: str = Field(default="INR", max_length=10)
@@ -23,7 +23,11 @@ class SubscriptionRecord(BaseModel):
     current_period_start: Optional[datetime] = None
     current_period_end: Optional[datetime] = None
     expires_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
-    last_payment_id: Optional[str] = None
+    last_payment_id: Optional[str] = None  # Legacy field retained for historical record compatibility
+    payment_reference: Optional[str] = Field(default=None, max_length=120)
+    notes: Optional[str] = Field(default=None, max_length=500)
+    updated_by: Optional[str] = Field(default=None, max_length=100)
+    action: Optional[str] = Field(default=None, max_length=50)
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
     updated_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
 

@@ -50,6 +50,20 @@ export interface QRDetails {
   destination_url: string;
   qr_svg: string;
   qr_data_url: string;
+  google_review_url?: string;
+  is_direct_review_url?: boolean;
+  is_maps_search_url?: boolean;
+  review_url_status?: 'ready' | 'maps_search' | 'pending' | 'invalid';
+}
+
+export interface QRResolveResult {
+  session_id: string;
+  subscription_status: string;
+  restaurant_name: string;
+  restaurant_slug: string;
+  redirect_url?: string | null;
+  review_url_status: 'ready' | 'maps_search' | 'pending' | 'invalid' | 'blocked_subscription';
+  tracked: boolean;
 }
 
 export interface FeedbackSubmissionPayload {
@@ -141,60 +155,81 @@ export interface APIEnvelope<T> {
   data: T;
 }
 
+export type SubscriptionLifecycleStatus = 'active' | 'inactive' | 'expired' | 'cancelled';
+
 export interface SubscriptionStatus {
-  status: 'active' | 'expired' | 'inactive' | 'pending' | 'cancelled';
+  status: SubscriptionLifecycleStatus;
   plan_id: string;
   plan_name: string;
   amount_paise: number;
   amount_display: string;
   currency: string;
   billing_interval: string;
-  started_at?: string;
-  current_period_start?: string;
-  current_period_end?: string;
+  started_at?: string | null;
+  current_period_start?: string | null;
+  current_period_end?: string | null;
   expires_at: string;
   remaining_days: number;
   is_expired: boolean;
   can_renew: boolean;
+  payment_reference?: string | null;
+  notes?: string | null;
+  updated_by?: string | null;
+  action?: string | null;
+  updated_at?: string | null;
 }
 
-export interface CreateOrderResult {
-  order_id: string;
-  amount_paise: number;
-  currency: string;
-  key_id: string;
-  restaurant_name: string;
-  plan_name: string;
-  payment_id: string;
+export interface ManualSubscriptionActivatePayload {
+  started_at?: string;
+  expires_at?: string;
+  months?: number;
+  payment_reference?: string;
+  notes?: string;
 }
 
-export interface VerifyPaymentPayload {
-  razorpay_order_id: string;
-  razorpay_payment_id: string;
-  razorpay_signature: string;
+export interface ManualSubscriptionExtendPayload {
+  months?: number;
+  expires_at?: string;
+  payment_reference?: string;
+  notes?: string;
 }
 
-export interface VerifyPaymentResult {
-  success: boolean;
-  status: string;
-  subscription_status: string;
-  expires_at: string;
+export interface ManualSubscriptionDeactivatePayload {
+  status: 'inactive' | 'cancelled';
+  notes?: string;
+}
+
+export interface ManualSubscriptionUpdatePayload {
+  status: SubscriptionLifecycleStatus;
+  started_at?: string;
+  expires_at?: string;
+  payment_reference?: string;
+  notes?: string;
+}
+
+export interface ManualSubscriptionActionResult {
+  subscription: SubscriptionStatus;
   message: string;
 }
 
-export interface PaymentHistoryItem {
-  payment_id: string;
+export interface SubscriptionHistoryItem {
+  id?: string | null;
+  status: string;
+  action?: string | null;
   amount_paise: number;
   amount_display: string;
   currency: string;
-  status: string;
-  provider_order_id: string;
-  provider_payment_id?: string;
+  started_at?: string | null;
+  current_period_start?: string | null;
+  current_period_end?: string | null;
+  expires_at: string;
+  payment_reference?: string | null;
+  notes?: string | null;
+  updated_by?: string | null;
   created_at: string;
-  verified_at?: string;
 }
 
-export interface PaymentHistoryResult {
-  payments: PaymentHistoryItem[];
+export interface SubscriptionHistoryResult {
+  records: SubscriptionHistoryItem[];
   total: number;
 }

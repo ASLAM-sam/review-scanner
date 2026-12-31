@@ -102,7 +102,7 @@ export default function AdminDashboardPage() {
               )}
             </div>
             <p className="text-sm text-slate-500 mt-1">
-              Your restaurant&apos;s QR feedback activity
+              Your restaurant&apos;s QR scan &amp; Google Review redirect activity
             </p>
           </div>
 
@@ -154,24 +154,24 @@ export default function AdminDashboardPage() {
                 iconBg="bg-emerald-50"
               />
 
-              {/* Metric 2: Total Feedback Submissions */}
+              {/* Metric 2: Total Feedback Submissions (Historical / Legacy) */}
               <MetricCard
                 title="Feedback Submissions"
                 value={analytics.summary.total_feedback_submissions}
                 icon={MessageSquare}
-                description="Customer feedback submissions"
-                subNote="Direct ratings for food, service & ambience stored privately"
+                description="Historical feedback records"
+                subNote="Preserved from legacy form flow (direct QR mode skips forms)"
                 iconColor="text-blue-700"
                 iconBg="bg-blue-50"
               />
 
-              {/* Metric 3: Google Review Link Clicks */}
+              {/* Metric 3: Google Review Redirects */}
               <MetricCard
-                title="Google Review Link Clicks"
+                title="Google Review Redirects"
                 value={analytics.summary.total_review_link_clicks}
                 icon={MousePointerClick}
-                description="Tracked clicks to your review link"
-                subNote="Link click tracking only. Click is not proof of a posted review (Google policy compliant)"
+                description="Unique redirects to Google Reviews"
+                subNote="Redirect count only — does not confirm a published Google review"
                 iconColor="text-amber-700"
                 iconBg="bg-amber-50"
               />
@@ -235,7 +235,7 @@ export default function AdminDashboardPage() {
               <div className="flex items-center space-x-2">
                 <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0" />
                 <span>
-                  Single-tenant private deployment &bull; All customer feedback notes and session data are stored securely and excluded from summary analytics.
+                  Single-tenant private deployment &bull; Anonymous scan and redirect counts only; no customer PII or review text is stored.
                 </span>
               </div>
               <span className="text-[11px] text-slate-400 hidden sm:inline">

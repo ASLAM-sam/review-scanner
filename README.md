@@ -280,12 +280,10 @@ docker-compose up -d --build
 - **Renewed State**: Admin renews for ₹249 -> Signature verified server-side -> Subscription activates -> Existing printed QR codes resume working immediately without reprinting.
 
 ### C. Subscription State Machine
-- `inactive`: Initial state before first payment.
-- `pending`: Payment order created, awaiting checkout completion.
-- `active`: Verified paid subscription within valid calendar month.
-- `expired`: Current time reached or exceeded `expires_at` + grace period. Customer APIs blocked.
-- `payment_failed`: Payment attempt failed or rejected by provider.
-- `cancelled`: Subscription administratively cancelled.
+- `inactive`: Initial state in production before manual activation (or after deactivation). Customer QR redirects are blocked.
+- `active`: Manually activated subscription within valid calendar-month period.
+- `expired`: Current time reached or exceeded `expires_at` + grace period. Customer QR redirects are blocked.
+- `cancelled`: Subscription manually cancelled. Customer QR redirects are blocked.
 
 ### D. Deterministic Calendar Month Arithmetic
 - Billing intervals span exact calendar months, not fixed 30-day blocks.
@@ -293,46 +291,42 @@ docker-compose up -d --build
   - Jan 31 -> Feb 28 (or Feb 29 on leap year)
   - March 31 -> April 30
   - May 31 -> June 30
-- **Early Renewal**: Renewing before expiry extends from the **existing `expires_at`** date, never shortening already-paid days.
-- **Post-Expiry Renewal**: Starts from the payment verification timestamp and runs for 1 calendar month.
+- **Early Extension**: Extending before expiry adds calendar months to the **existing `expires_at`** date, never shortening already-paid days.
+- **Post-Expiry Renewal**: Starts from the renewal timestamp and runs for the requested number of calendar months.
 
-### E. Payment Gateway Architecture (Razorpay)
-1. **Server-Side Order Creation** (`POST /api/v1/admin/subscription/create-order`):
-   - Server strictly enforces ₹249 (24900 paise). The frontend cannot alter the amount.
-   - Idempotency key prevents duplicate orders.
-2. **Cryptographic Verification** (`POST /api/v1/admin/subscription/verify-payment`):
-   - Validates `HMAC-SHA256(order_id + "|" + payment_id, RAZORPAY_KEY_SECRET) == signature`.
-   - Idempotent: Repeated verification requests return existing state and never double-extend.
-3. **Webhook Verification** (`POST /api/v1/webhook/razorpay`):
-   - Validates `HMAC-SHA256(raw_body, RAZORPAY_WEBHOOK_SECRET) == X-Razorpay-Signature`.
-   - Event tracking deduplicates webhooks.
-   - Handles `payment.captured`, `order.paid`, and `payment.failed`.
+### E. Manual Subscription Management (No Online Payment Gateway)
+Online payment gateways (such as Razorpay and payment webhooks) have been removed. Payments (₹249/month) are collected offline and verified manually before updating subscription status:
+1. **Get Current Status**: `GET /api/v1/admin/subscription`
+2. **View Audit History**: `GET /api/v1/admin/subscription/history`
+3. **Activate Manually**: `POST /api/v1/admin/subscription/activate`
+4. **Extend / Renew**: `POST /api/v1/admin/subscription/extend`
+5. **Deactivate / Cancel**: `POST /api/v1/admin/subscription/deactivate`
+6. **Update Dates & Status**: `PUT /api/v1/admin/subscription`
+
+All manual subscription endpoints require authenticated admin credentials (`get_current_admin`), validate date ranges server-side, and record immutable audit entries (`action`, `updated_by`, `payment_reference`, `notes`) in `subscription_records`.
 
 ### F. Server-Side Expiry Enforcement
 Direct API calls cannot bypass subscription checks:
+- `GET /api/v1/public/qr/resolve`: Returns `redirect_url: null` and `review_url_status: "blocked_subscription"` when non-active; `/r/[slug]` redirects to `/service-expired?slug=<slug>`.
 - `POST /api/v1/public/feedback`: Returns HTTP 403 `SUBSCRIPTION_EXPIRED` if expired.
 - `POST /api/v1/public/review-click`: Returns HTTP 403 `SUBSCRIPTION_EXPIRED` if expired.
 - `GET /api/v1/public/prompts`: Returns HTTP 403 `SUBSCRIPTION_EXPIRED` if expired.
 - `POST /api/v1/public/qr/scan`: Returns `subscription_status: "expired"`.
 - `GET /api/v1/public/restaurant`: Returns `subscription_status: "expired"`.
-- `/admin/*`: Admins retain full login access to renew and review payment history.
+- `/admin/*`: Admins retain full login access to activate, extend, or review subscription history.
 
 ### G. Environment Variables
 ```env
-# Subscription & Billing
+# Manual Subscription Configuration (Offline payment collection)
 SUBSCRIPTION_REQUIRED=True
+SUBSCRIPTION_STATUS_DEFAULT=inactive
+ALLOW_COMPLIMENTARY_TRIAL=False
 SUBSCRIPTION_PLAN_NAME=Standard Monthly
 SUBSCRIPTION_PLAN_ID=plan_standard_monthly
 SUBSCRIPTION_AMOUNT_PAISE=24900
 SUBSCRIPTION_BILLING_INTERVAL=monthly
 PAYMENT_CURRENCY=INR
 SUBSCRIPTION_GRACE_DAYS=0
-
-# Razorpay Payment Gateway
-PAYMENT_PROVIDER=razorpay
-RAZORPAY_KEY_ID=rzp_live_xxxxxxxx
-RAZORPAY_KEY_SECRET=xxxxxxxxxxxxxxxx
-RAZORPAY_WEBHOOK_SECRET=xxxxxxxxxxxxxxxx
 ```
-*Note: In local development and testing, mock mode is automatically engaged when Razorpay keys are omitted.*
+*Note: Historical `payment_records` collections in pre-existing databases are preserved untouched and never dropped by the application.*
 

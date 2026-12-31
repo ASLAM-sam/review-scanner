@@ -19,10 +19,12 @@ import type {
   RestaurantAdminInfo,
   RestaurantUpdatePayload,
   SubscriptionStatus,
-  CreateOrderResult,
-  VerifyPaymentPayload,
-  VerifyPaymentResult,
-  PaymentHistoryResult,
+  ManualSubscriptionActivatePayload,
+  ManualSubscriptionExtendPayload,
+  ManualSubscriptionDeactivatePayload,
+  ManualSubscriptionUpdatePayload,
+  ManualSubscriptionActionResult,
+  SubscriptionHistoryResult,
 } from "../types";
 
 export const CUSTOM_BACKEND_URL_KEY = "custom_backend_url";
@@ -250,27 +252,49 @@ export const api = {
     return request<AnalyticsOverview>("/analytics/overview");
   },
 
-  // Subscription & Payment Management
+  // Manual Subscription Management (offline payment collection)
   getSubscriptionStatus: (): Promise<SubscriptionStatus> => {
     return request<SubscriptionStatus>("/admin/subscription");
   },
 
-  createRenewalOrder: (payload?: { idempotency_key?: string }): Promise<CreateOrderResult> => {
-    return request<CreateOrderResult>("/admin/subscription/create-order", {
-      method: "POST",
-      body: JSON.stringify(payload || {}),
-    });
+  getSubscriptionHistory: (limit: number = 50): Promise<SubscriptionHistoryResult> => {
+    return request<SubscriptionHistoryResult>(`/admin/subscription/history?limit=${limit}`);
   },
 
-  verifyPayment: (payload: VerifyPaymentPayload): Promise<VerifyPaymentResult> => {
-    return request<VerifyPaymentResult>("/admin/subscription/verify-payment", {
+  activateSubscription: (
+    payload: ManualSubscriptionActivatePayload = {}
+  ): Promise<ManualSubscriptionActionResult> => {
+    return request<ManualSubscriptionActionResult>("/admin/subscription/activate", {
       method: "POST",
       body: JSON.stringify(payload),
     });
   },
 
-  getPaymentHistory: (limit: number = 50): Promise<PaymentHistoryResult> => {
-    return request<PaymentHistoryResult>(`/admin/subscription/payments?limit=${limit}`);
+  extendSubscription: (
+    payload: ManualSubscriptionExtendPayload = {}
+  ): Promise<ManualSubscriptionActionResult> => {
+    return request<ManualSubscriptionActionResult>("/admin/subscription/extend", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+  },
+
+  deactivateSubscription: (
+    payload: ManualSubscriptionDeactivatePayload
+  ): Promise<ManualSubscriptionActionResult> => {
+    return request<ManualSubscriptionActionResult>("/admin/subscription/deactivate", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+  },
+
+  updateSubscription: (
+    payload: ManualSubscriptionUpdatePayload
+  ): Promise<ManualSubscriptionActionResult> => {
+    return request<ManualSubscriptionActionResult>("/admin/subscription", {
+      method: "PUT",
+      body: JSON.stringify(payload),
+    });
   },
 };
 

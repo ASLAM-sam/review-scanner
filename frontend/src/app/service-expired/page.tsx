@@ -11,8 +11,11 @@ export default function ServiceExpiredPage() {
 
   useEffect(() => {
     // Attempt to load basic restaurant branding safely (non-blocking)
+    const params =
+      typeof window !== "undefined" ? new URLSearchParams(window.location.search) : null;
+    const slug = params?.get("slug") || undefined;
     api
-      .getPublicRestaurant()
+      .getPublicRestaurant(slug)
       .then((data) => setRestaurant(data))
       .catch(() => {
         // Fallback gracefully without error display if restaurant settings cannot be fetched
@@ -55,7 +58,7 @@ export default function ServiceExpiredPage() {
           {/* Heading */}
           <div className="space-y-1.5">
             <h1 className="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">
-              {restaurant?.name || "Digital Feedback"}
+              {restaurant?.name || "Google Review QR"}
             </h1>
             <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">
               Service Temporarily Inactive
@@ -65,7 +68,7 @@ export default function ServiceExpiredPage() {
           {/* Polite Customer Message */}
           <div className="p-4 rounded-xl bg-slate-50 border border-slate-100 text-xs sm:text-sm text-slate-600 leading-relaxed space-y-2">
             <p>
-              Thank you for dining with us today! Our table QR feedback service is currently paused for scheduled account maintenance.
+              Thank you for dining with us today! Our table QR Google Review link is currently paused pending account renewal.
             </p>
             <p className="text-xs text-slate-500">
               We value your experience. Please feel free to share your feedback directly with your server or restaurant manager.

@@ -20,7 +20,6 @@ from app.db.collections import (
     COLLECTION_FEEDBACK_SUBMISSIONS,
     COLLECTION_REVIEW_LINK_CLICKS,
     COLLECTION_SUBSCRIPTION_RECORDS,
-    COLLECTION_PAYMENT_RECORDS,
 )
 
 
@@ -28,6 +27,7 @@ class DatabaseClient:
     client: Optional[AsyncIOMotorClient] = None
     db: Optional[AsyncIOMotorDatabase] = None
     seeded: bool = False
+    config_checked: bool = False
 
 
 db_client = DatabaseClient()
@@ -137,6 +137,7 @@ async def close_mongo_connection() -> None:
         db_client.client = None
         db_client.db = None
         db_client.seeded = False
+        db_client.config_checked = False
         logger.info("MongoDB connection pool closed.")
 
 
@@ -160,7 +161,7 @@ async def init_db_indexes(db: AsyncIOMotorDatabase) -> None:
     """
     Establish required indexes across all 6 collections:
     1. restaurant_settings (unique slug)
-    2. admin_users (unique email)
+    2. admin_users (unique username)
     3. qr_scans (created_at, session_id, ip_hash)
     4. feedback_submissions (unique session_id, created_at, overall_experience)
     5. review_link_clicks (created_at, session_id)
@@ -242,31 +243,6 @@ async def init_db_indexes(db: AsyncIOMotorDatabase) -> None:
             name="idx_subscription_created_at",
         )
 
-        # 7. payment_records: provider_order_id, provider_payment_id, status, created_at, idempotency
-        await db[COLLECTION_PAYMENT_RECORDS].create_index(
-            [("provider_order_id", pymongo.ASCENDING)],
-            name="idx_payment_order_id",
-        )
-        await db[COLLECTION_PAYMENT_RECORDS].create_index(
-            [("provider_payment_id", pymongo.ASCENDING)],
-            sparse=True,
-            name="idx_payment_provider_id",
-        )
-        await db[COLLECTION_PAYMENT_RECORDS].create_index(
-            [("status", pymongo.ASCENDING)],
-            name="idx_payment_status",
-        )
-        await db[COLLECTION_PAYMENT_RECORDS].create_index(
-            [("created_at", pymongo.DESCENDING)],
-            name="idx_payment_created_at",
-        )
-        await db[COLLECTION_PAYMENT_RECORDS].create_index(
-            [("idempotency_key", pymongo.ASCENDING)],
-            sparse=True,
-            unique=True,
-            name="idx_payment_idempotency_unique",
-        )
-
-        logger.info("MongoDB indexes successfully created/verified across all 7 collections.")
+        logger.info("MongoDB indexes successfully created/verified across all 6 collections.")
     except Exception as exc:
         logger.warning(f"Error creating MongoDB indexes: {exc}")

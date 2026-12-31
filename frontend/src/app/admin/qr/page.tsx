@@ -105,10 +105,10 @@ export default function AdminQRPage() {
       <main className="flex-1 max-w-4xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-slate-900">
-            Dynamic QR Code
+            Permanent Dynamic QR Code
           </h1>
           <p className="text-sm text-slate-500 mt-1">
-            Display this QR code on table tents, bill holders, counters, and take-away packaging.
+            Display this QR code on table tents, bill holders, and counters. Scanning sends guests straight to your Google Review page.
           </p>
         </div>
 
@@ -132,7 +132,7 @@ export default function AdminQRPage() {
 
               <div className="space-y-1">
                 <h3 className="text-lg font-bold text-slate-900">{restaurant?.name}</h3>
-                <p className="text-xs text-slate-400">Scan to launch feedback &amp; review</p>
+                <p className="text-xs text-slate-400">Scan to open Google Reviews directly</p>
               </div>
 
               <div className="flex gap-2.5 mt-6 w-full max-w-xs">
@@ -153,7 +153,7 @@ export default function AdminQRPage() {
                 <CardHeader>
                   <CardTitle className="text-base">Stable QR Destination URL</CardTitle>
                   <CardDescription>
-                    This permanent URL routes directly to your feedback form.
+                    This permanent URL redirects guests directly to your configured Google Review page.
                   </CardDescription>
                 </CardHeader>
                 <CardContent className="space-y-4">
@@ -200,6 +200,51 @@ export default function AdminQRPage() {
                 </CardContent>
               </Card>
 
+              <Card className="border-slate-200/80">
+                <CardHeader className="pb-2">
+                  <CardTitle className="text-base">Google Review Redirect Target</CardTitle>
+                  <CardDescription>
+                    Changing this link in Settings updates every printed QR code automatically.
+                  </CardDescription>
+                </CardHeader>
+                <CardContent className="space-y-2.5 text-xs">
+                  {qrDetails.review_url_status === "pending" || !qrDetails.google_review_url ? (
+                    <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl flex items-start gap-2 text-amber-900">
+                      <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                      <span>
+                        <strong>Configuration pending:</strong> Add your verified direct Google Review URL in Settings before printing or sharing this QR code.
+                      </span>
+                    </div>
+                  ) : qrDetails.review_url_status === "invalid" ? (
+                    <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl flex items-start gap-2 text-rose-900">
+                      <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                      <span>
+                        <strong>Invalid URL:</strong> Update your Google Review URL in Settings to a valid HTTPS Google link.
+                      </span>
+                    </div>
+                  ) : (
+                    <>
+                      <a
+                        href={qrDetails.google_review_url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="block truncate font-mono text-[11px] text-slate-700 bg-slate-50 border border-slate-200 px-3 py-2 rounded-lg hover:text-emerald-700"
+                      >
+                        {qrDetails.google_review_url}
+                      </a>
+                      {qrDetails.is_maps_search_url && (
+                        <div className="p-2.5 bg-amber-50 border border-amber-200 rounded-lg flex items-start gap-2 text-amber-900">
+                          <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                          <span>
+                            This opens Google Maps search results, not the direct review composer. Replace it in Settings with your Google Business Profile <code>g.page/r/.../review</code> or <code>writereview?placeid=...</code> link.
+                          </span>
+                        </div>
+                      )}
+                    </>
+                  )}
+                </CardContent>
+              </Card>
+
               <Card className="bg-emerald-50/40 border-emerald-100">
                 <CardContent className="p-6 space-y-2">
                   <div className="flex items-center space-x-2 text-emerald-800 font-semibold text-sm">
@@ -207,7 +252,7 @@ export default function AdminQRPage() {
                     <span>Permanent Print Guarantee</span>
                   </div>
                   <p className="text-xs text-emerald-950/80 leading-relaxed">
-                    Once printed, you never need to replace or reprint this QR code. Even during plan changes or renewals, the destination URL remains constant.
+                    Once printed, you never need to replace or reprint this QR code. Even if your Google Review URL changes or during renewals, the encoded URL stays constant.
                   </p>
                 </CardContent>
               </Card>

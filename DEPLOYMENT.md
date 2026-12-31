@@ -96,20 +96,11 @@ PAYMENT_CURRENCY=INR
 SUBSCRIPTION_GRACE_DAYS=0
 
 # ==============================================================================
-# 6. RAZORPAY PAYMENT GATEWAY CREDENTIALS
-# ==============================================================================
-PAYMENT_PROVIDER=razorpay
-RAZORPAY_KEY_ID=rzp_live_xxxxxxxxxxxxxx
-RAZORPAY_KEY_SECRET=xxxxxxxxxxxxxxxxxxxxxxxx
-RAZORPAY_WEBHOOK_SECRET=whsec_xxxxxxxxxxxxxxxxxxxxxxxx
-
-# ==============================================================================
-# 7. RATE LIMITING & SECURITY THRESHOLDS
+# 6. RATE LIMITING & SECURITY THRESHOLDS
 # ==============================================================================
 RATE_LIMIT_PER_MINUTE=120
 RATE_LIMIT_SCAN_PER_MINUTE=60
-RATE_LIMIT_PAYMENT_PER_MINUTE=15
-RATE_LIMIT_WEBHOOK_PER_MINUTE=60
+RATE_LIMIT_SUBSCRIPTION_PER_MINUTE=30
 MAX_REQUEST_BODY_SIZE=1048576
 ```
 
@@ -120,29 +111,20 @@ NEXT_PUBLIC_API_URL=https://api.paradiserestaurant.com/api/v1
 
 ---
 
-## 4. Razorpay Payment Gateway & Webhook Setup
+## 4. Manual Subscription Operations (No Online Payment Gateway)
 
-### Step 1: Razorpay Dashboard Configuration
-1. Log in to [Razorpay Dashboard](https://dashboard.razorpay.com).
-2. Generate API Keys under **Settings > API Keys** (Key ID & Key Secret).
-3. Navigate to **Settings > Webhooks > Add New Webhook**:
-   - **Webhook URL**: `https://api.paradiserestaurant.com/api/v1/webhook/razorpay`
-   - **Secret**: Enter a high-entropy secret string and copy it to `RAZORPAY_WEBHOOK_SECRET` in `.env`.
-   - **Active Events**:
-     - `payment.captured`
-     - `payment.failed`
-     - `payment.refunded`
-     - `refund.processed`
+This deployment collects the **₹249/month** subscription fee offline and manages access manually inside `/admin/subscription`:
 
-### Step 2: Verification Flow
-1. When admin initiates a renewal on `/admin/subscription`, the backend calls Razorpay Orders API (`POST /v1/orders`) for ₹249 (`24900` paise INR).
-2. Razorpay Checkout modal handles payment.
-3. On completion, frontend posts checkout credentials (`razorpay_order_id`, `razorpay_payment_id`, `razorpay_signature`) to `/admin/subscription/verify-payment`.
-4. The backend:
-   - Verifies HMAC-SHA256 signature using `RAZORPAY_KEY_SECRET`.
-   - Performs **server-to-server payment lookup** via Razorpay API (`GET /v1/payments/{payment_id}`).
-   - Asserts that `order_id` matches, `amount` is `24900` paise, `currency` is `INR`, and status is `captured` (or automatically captures if `authorized`).
-   - Idempotently extends subscription validity by exactly one calendar month.
+1. Collect ₹249 from the restaurant offline (cash, UPI, bank transfer, etc.) and verify receipt.
+2. Sign in to the restaurant's admin portal (`/admin/login`) and open **Subscription** (`/admin/subscription`).
+3. Click **Renew +1 Month** / **Extend +1 Month** or set custom start/expiry dates, optional offline receipt reference, and notes.
+4. Click **Save Manual Changes** or **Activate Using Dates**.
+5. Every change appends an immutable audit record (`action`, `status`, `started_at`, `expires_at`, `payment_reference`, `notes`, `updated_by`, `created_at`) to `subscription_records`.
+6. To pause access, click **Deactivate** (`inactive`) or **Cancel** (`cancelled`). Customer QR scans immediately display `/service-expired` without changing the permanent QR URL.
+
+> **Database Note:** Any pre-existing `payment_records` collections from earlier deployments remain intact in MongoDB and are never dropped or deleted by this application.
+
+> **Security Note:** Currently, manual subscription endpoints use the standard admin login (`get_current_admin`). Keep admin credentials restricted to the operator until a separate owner vs. operator role split is introduced.
 
 ---
 
@@ -203,8 +185,7 @@ The built-in `RateLimiterMiddleware` provides an in-memory sliding window rate l
   - Auth `/auth/login`: 10 req/min
   - Feedback `/public/feedback`: 10 req/min
   - QR Scan `/public/qr/scan`: 60 req/min
-  - Payment `/subscription/*`: 15 req/min
-  - Webhook `/webhook/*`: 60 req/min
+  - Subscription `/admin/subscription`: 30 req/min
   - General routes: 120 req/min
 - Memory-bounded with automated periodic garbage collection to prevent leaks under floods.
 
@@ -324,9 +305,9 @@ Run these verification steps immediately after initial deployment:
    curl -I https://reviews.paradiserestaurant.com/r/paradise-restaurant
    ```
 3. **Database Index Check**:
-   Verify unique indexes exist on `admin_users.email`, `restaurant_settings.slug`, `payment_records.provider_order_id`.
+   Verify unique indexes exist on `admin_users.username` and `restaurant_settings.slug`.
 4. **Subscription Expiry Flow**:
-   Verify customer interface displays the friendly service paused state if subscription is inactive or lapsed.
-5. **Renewal Verification**:
-   Log in to admin dashboard (`/admin/login`), navigate to `/admin/subscription`, trigger a test order in Razorpay test mode, verify activation.
+   Verify customer QR scans redirect to `/service-expired` when subscription is inactive, expired, or cancelled.
+5. **Manual Activation & Renewal Verification**:
+   Log in to admin dashboard (`/admin/login`), navigate to `/admin/subscription`, activate or extend +1 month manually, verify history entry is recorded and the same QR URL immediately redirects to Google Reviews.
 

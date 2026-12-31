@@ -182,10 +182,14 @@ export default function AdminSettingsPage() {
                   label="Google Review URL"
                   value={googleReviewUrl}
                   onChange={(e) => setGoogleReviewUrl(e.target.value)}
-                  placeholder="https://g.page/r/your-google-place-id/review"
-                  helperText="Obtained from your Google Business Profile manager ('Ask for reviews' button)."
-                  required
+                  placeholder="https://g.page/r/your-code/review"
+                  helperText="Use the direct review-writing link from Google Business Profile ('Ask for reviews') or https://search.google.com/local/writereview?placeid=..."
                 />
+                {googleReviewUrl && googleReviewUrl.includes("/maps/search") && (
+                  <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+                    Note: This link opens Google Maps search results rather than the direct review writing box. Replace it with your restaurant&apos;s exact <code>g.page/r/.../review</code> or <code>writereview?placeid=...</code> link when available.
+                  </p>
+                )}
               </CardContent>
             </Card>
 

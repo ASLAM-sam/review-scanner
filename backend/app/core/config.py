@@ -1,11 +1,22 @@
 """
 Application Configuration Module
 Independent Single-Tenant Deployment Configuration
+Reusable across any restaurant exclusively through environment variables.
 """
 
 from typing import List, Optional, Union
-from pydantic import Field, field_validator, model_validator
+from urllib.parse import urlparse
+from pydantic import field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+from app.core.validators import (
+    is_localhost_url,
+    is_maps_search_url,
+    is_placeholder_value,
+    normalize_qr_base_url,
+    validate_google_review_url,
+    validate_slug,
+)
 
 
 class Settings(BaseSettings):
@@ -17,7 +28,7 @@ class Settings(BaseSettings):
     )
 
     # Application settings
-    APP_NAME: str = "Restaurant QR Feedback & Review Assistance System"
+    APP_NAME: str = "Restaurant QR-to-Google-Review System"
     ENVIRONMENT: str = "development"
     DEBUG: bool = True
     ENABLE_DOCS: bool = True
@@ -35,11 +46,10 @@ class Settings(BaseSettings):
     ALLOWED_ORIGINS: Union[List[str], str] = [
         "http://localhost:3000",
         "http://127.0.0.1:3000",
-        "https://review-scanner-eosin.vercel.app",
     ]
     ALLOWED_ORIGIN_REGEX: Optional[str] = r"^https:\/\/.*\.vercel\.app$"
-    COOKIE_SAMESITE: str = "none"
-    COOKIE_SECURE: bool = True
+    COOKIE_SAMESITE: str = "lax"
+    COOKIE_SECURE: bool = False
 
     @field_validator("COOKIE_SAMESITE")
     @classmethod
@@ -63,24 +73,25 @@ class Settings(BaseSettings):
     MONGODB_DB_NAME: str = "restaurant_db"
     MONGODB_CONNECT_TIMEOUT_MS: int = 5000
 
-    # Authentication & JWT
+    # Authentication & JWT (No hardcoded production credentials)
     ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 60 * 24  # 24 hours
-    INITIAL_ADMIN_USERNAME: str = "aslam"
-    INITIAL_ADMIN_PASSWORD: str = "aslam0077"
+    INITIAL_ADMIN_USERNAME: str = ""
+    INITIAL_ADMIN_PASSWORD: str = ""
+    FORCE_RESET_ADMIN_PASSWORD: bool = False
 
-    # Restaurant Installation Settings (Initial Defaults for this Installation)
-    RESTAURANT_NAME: str = "Jaya's Kitchen"
-    RESTAURANT_SLUG: str = "jayas-kitchen"
-    RESTAURANT_DESCRIPTION: str = "Casual restaurant serving Telugu regional dishes, biryanis, pulaos, starters, and soups"
+    # Restaurant Installation Settings (Must be supplied via environment variables per restaurant)
+    RESTAURANT_NAME: str = ""
+    RESTAURANT_SLUG: str = ""
+    RESTAURANT_DESCRIPTION: str = ""
     RESTAURANT_LOGO_URL: str = ""
     RESTAURANT_PRIMARY_COLOR: str = "#16a34a"
     RESTAURANT_SECONDARY_COLOR: str = "#15803d"
-    RESTAURANT_GOOGLE_REVIEW_URL: str = "https://www.google.com/maps/search/?api=1&query=Jaya%27s+Kitchen+Badangpet+Nadergul+Hyderabad+500112"
+    RESTAURANT_GOOGLE_REVIEW_URL: str = ""
     RESTAURANT_QR_BASE_URL: str = "http://localhost:3000/r"
-    RESTAURANT_CONTACT_PHONE: str = "+91 96661 59311"
+    RESTAURANT_CONTACT_PHONE: str = ""
     RESTAURANT_CONTACT_EMAIL: str = ""
-    RESTAURANT_ADDRESS: str = "Badangpet, Nadergul, Main Road, Dawoodkhanguda, Hyderabad, Telangana 500112"
+    RESTAURANT_ADDRESS: str = ""
     RESTAURANT_TIMEZONE: str = "Asia/Kolkata"
 
     @field_validator("RESTAURANT_TIMEZONE")
@@ -91,23 +102,43 @@ class Settings(BaseSettings):
             zoneinfo.ZoneInfo(v)
             return v
         except Exception:
-            raise ValueError(f"Invalid IANA timezone name: {v}. Must be a valid timezone like 'Asia/Kolkata' or 'America/New_York'.")
+            raise ValueError(
+                f"Invalid IANA timezone name: {v}. Must be a valid timezone like 'Asia/Kolkata' or 'America/New_York'."
+            )
 
-    @field_validator("RESTAURANT_GOOGLE_REVIEW_URL", "RESTAURANT_QR_BASE_URL")
+    @field_validator("RESTAURANT_SLUG")
     @classmethod
-    def validate_urls(cls, v: str) -> str:
-        if v and not (v.startswith("http://") or v.startswith("https://")):
-            raise ValueError(f"URL must start with http:// or https://: {v}")
-        return v
+    def validate_restaurant_slug(cls, v: str) -> str:
+        cleaned = (v or "").strip()
+        if not cleaned:
+            return ""
+        return validate_slug(cleaned)
+
+    @field_validator("RESTAURANT_QR_BASE_URL")
+    @classmethod
+    def validate_and_normalize_qr_base_url(cls, v: str) -> str:
+        cleaned = (v or "").strip()
+        if not cleaned:
+            return ""
+        return normalize_qr_base_url(cleaned)
+
+    @field_validator("RESTAURANT_GOOGLE_REVIEW_URL")
+    @classmethod
+    def validate_env_google_review_url(cls, v: str) -> str:
+        cleaned = (v or "").strip()
+        if not cleaned:
+            return ""
+        if not (cleaned.startswith("http://") or cleaned.startswith("https://")):
+            raise ValueError(f"URL must start with http:// or https://: {cleaned}")
+        return cleaned
 
     # Security & Rate Limiting
     MAX_REQUEST_BODY_SIZE: int = 1_048_576  # 1 MB
     RATE_LIMIT_PER_MINUTE: int = 120
     RATE_LIMIT_SCAN_PER_MINUTE: int = 60
-    RATE_LIMIT_PAYMENT_PER_MINUTE: int = 15
-    RATE_LIMIT_WEBHOOK_PER_MINUTE: int = 60
+    RATE_LIMIT_SUBSCRIPTION_PER_MINUTE: int = 30
 
-    # Subscription & Billing Configuration
+    # Manual Subscription Configuration (Payments collected offline)
     SUBSCRIPTION_REQUIRED: bool = True
     SUBSCRIPTION_STATUS_DEFAULT: str = "active"
     ALLOW_COMPLIMENTARY_TRIAL: bool = False
@@ -118,26 +149,87 @@ class Settings(BaseSettings):
     PAYMENT_CURRENCY: str = "INR"
     SUBSCRIPTION_GRACE_DAYS: int = 0  # Zero grace days by default; configurable
 
-    # Payment Gateway Configuration (Razorpay)
-    PAYMENT_PROVIDER: str = "razorpay"
-    RAZORPAY_KEY_ID: str = ""
-    RAZORPAY_KEY_SECRET: str = ""
-    RAZORPAY_WEBHOOK_SECRET: str = ""
-
     @model_validator(mode="after")
     def validate_production_invariants(self) -> "Settings":
         """Enforce strict security and billing invariants for production deployment."""
         if self.ENVIRONMENT == "production":
             if "insecure-default" in self.SECRET_KEY or len(self.SECRET_KEY) < 32:
-                raise ValueError("In production, SECRET_KEY must be a unique, cryptographically random key of >=32 chars.")
+                raise ValueError(
+                    "In production, SECRET_KEY must be a unique, cryptographically random key of >=32 chars."
+                )
             # Commercial installations must strictly require subscription in production
             self.SUBSCRIPTION_REQUIRED = True
             # In production, default must be inactive unless explicitly granted a complimentary trial
             if self.SUBSCRIPTION_STATUS_DEFAULT == "active" and not self.ALLOW_COMPLIMENTARY_TRIAL:
                 self.SUBSCRIPTION_STATUS_DEFAULT = "inactive"
+            self.COOKIE_SECURE = True
         if self.COOKIE_SAMESITE == "none":
             self.COOKIE_SECURE = True
         return self
+
+    def validate_production_startup_config(self) -> List[str]:
+        """
+        Validate all deployment-critical settings on application startup in production.
+        Raises ValueError on unsafe/missing critical configuration.
+        Returns non-fatal warning strings (e.g. pending Google Review URL).
+        """
+        warnings: List[str] = []
+        if self.ENVIRONMENT != "production":
+            return warnings
+
+        errors: List[str] = []
+
+        if "insecure-default" in self.SECRET_KEY or is_placeholder_value(self.SECRET_KEY) or len(self.SECRET_KEY) < 32:
+            errors.append("SECRET_KEY must be a unique random secret of at least 32 characters.")
+
+        if not self.MONGODB_URI or not self.MONGODB_URI.startswith(("mongodb://", "mongodb+srv://")):
+            errors.append("MONGODB_URI must be a valid mongodb:// or mongodb+srv:// connection string.")
+        elif is_localhost_url(self.MONGODB_URI):
+            errors.append("MONGODB_URI must not point to localhost in production.")
+
+        if not (self.MONGODB_DB_NAME or "").strip() or self.MONGODB_DB_NAME.strip() == "restaurant_db":
+            warnings.append("MONGODB_DB_NAME is using generic default 'restaurant_db'; assign a unique DB per restaurant.")
+
+        if not (self.RESTAURANT_NAME or "").strip():
+            errors.append("RESTAURANT_NAME must be configured in production.")
+
+        if not (self.RESTAURANT_SLUG or "").strip():
+            errors.append("RESTAURANT_SLUG must be configured in production.")
+
+        if not (self.RESTAURANT_QR_BASE_URL or "").strip():
+            errors.append("RESTAURANT_QR_BASE_URL must be configured in production.")
+        elif is_localhost_url(self.RESTAURANT_QR_BASE_URL):
+            errors.append("RESTAURANT_QR_BASE_URL must not point to localhost in production.")
+        elif urlparse(self.RESTAURANT_QR_BASE_URL).scheme != "https":
+            errors.append("RESTAURANT_QR_BASE_URL must use https:// in production.")
+
+        non_local_origins = [o for o in self.ALLOWED_ORIGINS if o and not is_localhost_url(o)]
+        if not non_local_origins and not (self.ALLOWED_ORIGIN_REGEX or "").strip():
+            errors.append("ALLOWED_ORIGINS must include the restaurant's production frontend origin.")
+
+        if not (self.RESTAURANT_GOOGLE_REVIEW_URL or "").strip():
+            warnings.append(
+                "RESTAURANT_GOOGLE_REVIEW_URL is empty (PENDING). Admin portal remains accessible to configure it, "
+                "but customer QR redirects will return 503 until a verified Google Review URL is saved."
+            )
+        else:
+            try:
+                validated_url = validate_google_review_url(self.RESTAURANT_GOOGLE_REVIEW_URL, allow_empty=False)
+                if is_maps_search_url(validated_url):
+                    warnings.append(
+                        "RESTAURANT_GOOGLE_REVIEW_URL is a Google Maps search URL, not a direct write-review link "
+                        "(prefer https://g.page/r/.../review or https://search.google.com/local/writereview?placeid=...)."
+                    )
+            except ValueError as exc:
+                errors.append(str(exc))
+
+        if self.ENABLE_DOCS:
+            warnings.append("ENABLE_DOCS=True exposes /docs and /openapi.json in production. Set ENABLE_DOCS=False.")
+
+        if errors:
+            raise ValueError("Invalid production configuration: " + " | ".join(errors))
+
+        return warnings
 
 
 settings = Settings()

@@ -19,7 +19,14 @@ security_bearer = HTTPBearer(auto_error=False)
 
 
 async def ensure_db_ready() -> Optional[AsyncIOMotorDatabase]:
-    """Ensure active MongoDB connection and initial restaurant/admin seeding once per worker."""
+    """Ensure production config check, active MongoDB connection, and one-time seed per worker."""
+    if not db_client.config_checked:
+        if settings.ENVIRONMENT == "production":
+            for warn in settings.validate_production_startup_config():
+                from app.core.logging import logger
+                logger.warning(f"PRODUCTION CONFIG WARNING: {warn}")
+        db_client.config_checked = True
+
     db = get_database()
     if db is None:
         await connect_to_mongo()

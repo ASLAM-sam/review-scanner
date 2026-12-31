@@ -9,5 +9,6 @@ COLLECTION_QR_SCANS = "qr_scans"
 COLLECTION_FEEDBACK_SUBMISSIONS = "feedback_submissions"
 COLLECTION_REVIEW_LINK_CLICKS = "review_link_clicks"
 COLLECTION_SUBSCRIPTION_RECORDS = "subscription_records"
-COLLECTION_PAYMENT_RECORDS = "payment_records"
+# Note: Historical `payment_records` collections in existing databases are
+# preserved untouched and are never dropped or deleted by this application.
 

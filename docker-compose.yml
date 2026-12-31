@@ -4,7 +4,7 @@ services:
   # Isolated MongoDB instance per restaurant deployment
   mongodb:
     image: mongo:7.0
-    container_name: restaurant_mongo_${RESTAURANT_SLUG:-paradise}
+    container_name: restaurant_mongo_${RESTAURANT_SLUG:-restaurant}
     restart: unless-stopped
     environment:
       MONGO_INITDB_DATABASE: ${MONGODB_DB_NAME:-restaurant_db}
@@ -26,7 +26,7 @@ services:
     build:
       context: ./backend
       dockerfile: Dockerfile
-    container_name: restaurant_backend_${RESTAURANT_SLUG:-paradise}
+    container_name: restaurant_backend_${RESTAURANT_SLUG:-restaurant}
     restart: unless-stopped
     depends_on:
       mongodb:
@@ -53,7 +53,7 @@ services:
       dockerfile: Dockerfile
       args:
         - NEXT_PUBLIC_API_URL=${NEXT_PUBLIC_API_URL:-http://localhost:8000/api/v1}
-    container_name: restaurant_frontend_${RESTAURANT_SLUG:-paradise}
+    container_name: restaurant_frontend_${RESTAURANT_SLUG:-restaurant}
     restart: unless-stopped
     depends_on:
       backend:

@@ -57,7 +57,6 @@ async function proxyRequest(
     "referer",
     "x-forwarded-for",
     "x-real-ip",
-    "x-razorpay-signature",
   ];
   for (const key of forwardable) {
     const val = request.headers.get(key);
@@ -89,6 +88,10 @@ async function proxyRequest(
     const retryAfter = upstreamResponse.headers.get("retry-after");
     if (retryAfter) {
       responseHeaders.set("retry-after", retryAfter);
+    }
+    const location = upstreamResponse.headers.get("location");
+    if (location) {
+      responseHeaders.set("location", location);
     }
 
     const upstreamBytes = await upstreamResponse.arrayBuffer();

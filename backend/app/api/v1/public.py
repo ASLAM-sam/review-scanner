@@ -11,10 +11,13 @@ import segno
 import io
 
 from app.api.deps import get_db
+from app.core.logging import logger
+from app.core.validators import is_direct_review_url, is_maps_search_url, validate_google_review_url
+from app.middleware.rate_limiter import get_client_ip
 from app.schemas.common import APIResponse
 from app.schemas.feedback import FeedbackCreateRequest, FeedbackResponse, ReviewClickRequest
 from app.schemas.prompt import FeedbackPromptResponse, PromptCategoryInfo, PromptStatsResponse
-from app.schemas.qr import QRScanRequest, QRScanResponse
+from app.schemas.qr import QRResolveResponse, QRScanRequest, QRScanResponse
 from app.schemas.restaurant import RestaurantPublicResponse
 from app.services.feedback_service import feedback_service
 from app.services.prompt_service import prompt_service
@@ -67,6 +70,115 @@ async def get_public_restaurant(
     )
 
 
+@router.get("/qr/resolve", response_model=APIResponse[QRResolveResponse])
+async def resolve_qr_destination(
+    request: Request,
+    slug: Optional[str] = Query(None, description="Restaurant slug encoded in permanent QR URL"),
+    track: bool = Query(True, description="Set false for HEAD/preflight checks to skip analytics writes"),
+    user_agent: Optional[str] = Header(None),
+    referer: Optional[str] = Header(None),
+    db: Optional[AsyncIOMotorDatabase] = Depends(get_db),
+):
+    """
+    Single-call endpoint powering direct QR-to-Google-Review redirects.
+    Validates restaurant slug, active subscription, and Google Review URL before returning target.
+    Records unique human QR scans and corresponding Google Review redirect events separately.
+    """
+    restaurant = await restaurant_service.get_settings(db)
+
+    if slug and restaurant.slug != slug:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Restaurant '{slug}' was not found on this installation.",
+        )
+
+    if not restaurant.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Restaurant '{restaurant.name}' is currently inactive.",
+        )
+
+    client_ip = get_client_ip(request)
+    session_id, _, sub_status, is_unique, is_bot = await qr_service.record_scan_detailed(
+        db=db,
+        client_ip=client_ip,
+        user_agent=user_agent,
+        referrer=referer,
+        should_persist=track,
+    )
+
+    # Strictly enforce subscription state server-side: never leak Google URL when non-active
+    if sub_status != "active":
+        return APIResponse(
+            success=True,
+            message="Subscription is not active",
+            data=QRResolveResponse(
+                session_id=session_id,
+                subscription_status=sub_status,
+                restaurant_name=restaurant.name,
+                restaurant_slug=restaurant.slug,
+                redirect_url=None,
+                review_url_status="blocked_subscription",
+                tracked=track,
+            ),
+        )
+
+    raw_review_url = (restaurant.google_review_url or "").strip()
+    if not raw_review_url:
+        logger.warning(f"Google Review URL is PENDING for '{restaurant.slug}'; cannot redirect yet.")
+        return APIResponse(
+            success=True,
+            message="Google Review URL is pending configuration",
+            data=QRResolveResponse(
+                session_id=session_id,
+                subscription_status=sub_status,
+                restaurant_name=restaurant.name,
+                restaurant_slug=restaurant.slug,
+                redirect_url=None,
+                review_url_status="pending",
+                tracked=track,
+            ),
+        )
+
+    try:
+        validated_url = validate_google_review_url(raw_review_url, allow_empty=False)
+    except ValueError as exc:
+        logger.error(f"Invalid Google Review URL configured for '{restaurant.slug}': {exc}")
+        return APIResponse(
+            success=True,
+            message="Configured Google Review URL is invalid",
+            data=QRResolveResponse(
+                session_id=session_id,
+                subscription_status=sub_status,
+                restaurant_name=restaurant.name,
+                restaurant_slug=restaurant.slug,
+                redirect_url=None,
+                review_url_status="invalid",
+                tracked=track,
+            ),
+        )
+
+    url_status = "maps_search" if is_maps_search_url(validated_url) else "ready"
+
+    # Record a Google Review redirect event ONLY for unique, non-bot, tracked human visits
+    if track and is_unique and not is_bot:
+        await feedback_service.record_review_click(db=db, session_id=session_id)
+
+    return APIResponse(
+        success=True,
+        message="Direct Google Review destination resolved",
+        data=QRResolveResponse(
+            session_id=session_id,
+            subscription_status=sub_status,
+            restaurant_name=restaurant.name,
+            restaurant_slug=restaurant.slug,
+            redirect_url=validated_url,
+            review_url_status=url_status,
+            tracked=track,
+        ),
+    )
+
+
 @router.post("/qr/scan", response_model=APIResponse[QRScanResponse])
 async def handle_qr_scan(
     request: Request,
@@ -79,7 +191,7 @@ async def handle_qr_scan(
     Log an anonymous QR scan event and return destination & subscription status.
     Customer session ID is issued or continued.
     """
-    client_ip = request.client.host if request.client else None
+    client_ip = get_client_ip(request)
     input_session_id = payload.session_id if payload else None
     input_referrer = (payload.referrer if payload and payload.referrer else referer)
 

@@ -14,7 +14,7 @@ export default function HomePage() {
       .then((data) => {
         setRestaurant(data);
         if (data?.name) {
-          document.title = `${data.name} | QR Feedback & Review System`;
+          document.title = `${data.name} | QR-to-Google-Review`;
         }
       })
       .catch(() => {
@@ -35,11 +35,11 @@ export default function HomePage() {
 
         <div className="space-y-4">
           <h1 className="text-4xl sm:text-5xl font-extrabold tracking-tight text-slate-900 leading-tight">
-            {restaurant ? `${restaurant.name} Feedback & Review Portal` : "Restaurant QR Feedback & Google Review Assistance"}
+            {restaurant ? `${restaurant.name} Google Review Portal` : "Restaurant QR-to-Google-Review System"}
           </h1>
           <p className="text-lg text-slate-600 max-w-2xl leading-relaxed">
             {restaurant?.description ||
-              "A private, independent customer feedback and review assistance platform designed specifically for hospitality establishments."}
+              "A reusable, independent QR-to-Google-Review platform sending guests directly to the restaurant's official Google Review page."}
           </p>
         </div>
 
@@ -58,9 +58,9 @@ export default function HomePage() {
             <div className="w-9 h-9 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center">
               <Utensils className="w-5 h-5" />
             </div>
-            <h3 className="font-semibold text-slate-900 text-sm">Direct Customer Feedback</h3>
+            <h3 className="font-semibold text-slate-900 text-sm">Direct Google Review Link</h3>
             <p className="text-xs text-slate-500 leading-relaxed">
-              Mobile-optimized feedback on food, service, and ambience with optional Google review assistance.
+              Scanning the table QR redirects guests straight to the restaurant&apos;s official Google Review page with zero intermediate forms.
             </p>
           </div>
 
@@ -70,7 +70,7 @@ export default function HomePage() {
             </div>
             <h3 className="font-semibold text-slate-900 text-sm">Simple Dashboard</h3>
             <p className="text-xs text-slate-500 leading-relaxed">
-              Strictly focused on the 4 essential metrics: scans, feedback, review clicks, and monthly activity.
+              Strictly focused on 4 metrics: QR scans, Google Review redirects, historical feedback, and monthly activity.
             </p>
           </div>
         </div>
@@ -82,7 +82,7 @@ export default function HomePage() {
               style={{ backgroundColor: primaryColor }}
               className="inline-flex items-center justify-center h-12 px-6 rounded-xl text-white font-medium hover:opacity-90 transition-opacity shadow-sm"
             >
-              <span>Preview Customer Feedback Flow</span>
+              <span>Open Google Review Redirect</span>
               <ArrowRight className="w-4 h-4 ml-2" />
             </a>
           ) : null}

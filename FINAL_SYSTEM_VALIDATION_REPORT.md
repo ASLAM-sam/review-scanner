@@ -1,6 +1,9 @@
 # FINAL SYSTEM VALIDATION REPORT
 ## Commercial Restaurant QR Feedback & Google Review Assistance System
 **Date:** November 22, 2026  
+
+> **Historical Record Notice:** This report captures the Phase 6 validation snapshot from November 22, 2026. All Razorpay payment gateway and webhook integrations documented below have since been **removed** and replaced with **manual offline subscription management** (and customer QR scans now redirect directly to the restaurant's Google Review URL). Historical test outputs below are preserved unedited for audit accuracy.
+
 **Auditor / Roles:** Principal Application Security Engineer, Senior Full-Stack Architect, FinTech Specialist, QA Lead  
 **Scope:** Complete End-to-End System Audit, User Journey Verification, Bug Fixing & Production Validation  
 

@@ -37,7 +37,7 @@ export function Navbar({ restaurantName = "Restaurant Admin" }: NavbarProps) {
             </div>
             <div className="min-w-0 truncate">
               <span className="font-semibold text-slate-900 block leading-tight text-xs sm:text-sm truncate max-w-[110px] sm:max-w-xs">{restaurantName}</span>
-              <span className="text-[10px] sm:text-xs text-slate-500 block truncate">Feedback & Review</span>
+              <span className="text-[10px] sm:text-xs text-slate-500 block truncate">Google Review QR</span>
             </div>
           </div>
 

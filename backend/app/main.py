@@ -26,14 +26,11 @@ async def lifespan(app: FastAPI):
     """Application startup and shutdown lifecycle management."""
     logger.info(f"Starting {settings.APP_NAME} in '{settings.ENVIRONMENT}' environment...")
     
-    # 0. Critical production security gate
+    # 0. Critical production startup configuration gate
     if settings.ENVIRONMENT == "production":
-        if "insecure-default" in settings.SECRET_KEY or len(settings.SECRET_KEY) < 32:
-            raise RuntimeError(
-                "CRITICAL SECURITY CONFIGURATION ERROR: "
-                "Default or insufficient SECRET_KEY detected in production! "
-                "You must configure a unique, cryptographically random SECRET_KEY (min 32 chars) in your .env file."
-            )
+        config_warnings = settings.validate_production_startup_config()
+        for warn in config_warnings:
+            logger.warning(f"PRODUCTION CONFIG WARNING: {warn}")
 
     # 1. Connect to MongoDB
     connected = await connect_to_mongo()
@@ -88,7 +85,6 @@ app.add_middleware(
         "Accept",
         "Origin",
         "X-Requested-With",
-        "X-Razorpay-Signature",
     ],
     expose_headers=["Retry-After"],
 )
